@@ -1,4 +1,8 @@
 /target/
 /desktop/node_modules/
 /desktop/release/
+/android/.gradle/
+/android/local.properties
+/android/build/
+/android/app/build/
 /dist/

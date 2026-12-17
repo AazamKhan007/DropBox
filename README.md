@@ -48,6 +48,34 @@ Linux CI. The test opens two real app windows, selects a temporary file,
 transfers it over localhost, verifies SHA-256, checks measured speed and
 exercises stopping and restarting a receiver.
 
+## Android test app
+
+An installable Android 10+ test APK is built by the
+[Android workflow](https://github.com/AazamKhan007/DropBox/actions/workflows/android.yml).
+Open a successful run, download `pitlane-android-debug` from **Artifacts**,
+extract the ZIP, and open `Pitlane-Android-test.apk` on your phone.
+Android may ask you to allow installation from the browser or file manager
+you use. The APK is signed with a debug key for testing.
+
+Connect the phone and desktop to the same Wi-Fi. To send from Android, choose
+**Send**, select a file, and paste the desktop receiver's invitation. To send
+to Android, choose **Receive**, select the phone's Wi-Fi address, and copy its
+invitation into desktop Pitlane. Received files stay in the app until you choose
+**Save received file…** to export them to Files or Downloads.
+
+Keep the app open during transfers. Selected source files are temporarily copied
+to private app cache, so leave enough phone storage for that copy. An interrupted
+incoming transfer retains progress in app storage. Start a new receiver and share
+the fresh invitation to resume. Save received files before uninstalling or clearing
+the app's data. Test APKs built in different workflow runs can have different debug
+signing keys, so a later build may require uninstalling the earlier test app.
+
+The Android app has native Kotlin controls and the same original-byte protocol
+as the Rust desktop engine, including TLS 1.3 certificate pinning and SHA-256
+verification. JVM tests exchange real files with the desktop engine in both
+directions. An Android emulator test checks app launch and encrypted loopback
+transfer on the device runtime.
+
 ## Command-line engine
 
 DropBox sends one file per invitation between two devices on a local network.

@@ -1,3 +1,4 @@
+mod network;
 mod pairing;
 mod protocol;
 
@@ -11,7 +12,10 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use pairing::Invitation;
-use tokio::{net::TcpListener, time::timeout};
+use tokio::{
+    net::TcpListener,
+    time::{sleep, timeout},
+};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const INVITATION_INPUT_LIMIT: u64 = 512;
@@ -33,6 +37,9 @@ enum Command {
         /// Read the receiving device's invitation from standard input.
         #[arg(long)]
         invite_stdin: bool,
+        /// Retry a dropped connection with the same invitation.
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=10))]
+        retries: u8,
     },
     /// Invite a sender and receive one file into a local folder.
     Receive {
@@ -43,30 +50,70 @@ enum Command {
         #[arg(long, default_value = "127.0.0.1:0")]
         listen: SocketAddr,
     },
+    /// List local IP addresses you can use to receive over Wi-Fi or Ethernet.
+    Addresses,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
-        Command::Send { path, invite_stdin } => {
+        Command::Send {
+            path,
+            invite_stdin,
+            retries,
+        } => {
             if !invite_stdin {
                 eprintln!("Paste the receiver's invitation and press Enter.");
             }
             let invite = read_invitation()?;
-            let mut stream = timeout(HANDSHAKE_TIMEOUT, pairing::connect(&invite))
-                .await
-                .context("Timed out connecting to the receiver")??;
-            let report =
-                protocol::send_file(&mut stream, &path, &invite.token, transfer_progress("Sent"))
-                    .await?;
-            eprintln!(
-                "Sent {} bytes (resumed from {} bytes).",
-                report.bytes, report.resumed_from
-            );
-            Ok(())
+            send(&path, &invite, retries).await
         }
         Command::Receive { output, listen } => receive(&output, listen).await,
+        Command::Addresses => network::print_addresses(),
     }
+}
+
+async fn send(path: &Path, invite: &Invitation, retries: u8) -> Result<()> {
+    eprintln!("Preparing the file and calculating its SHA-256.");
+    let mut source = protocol::PreparedFile::open(path).await?;
+    let mut attempted_retries = 0;
+    loop {
+        match send_attempt(&mut source, invite).await {
+            Ok(report) => {
+                eprintln!(
+                    "Sent {} bytes (resumed from {} bytes).",
+                    report.bytes, report.resumed_from
+                );
+                return Ok(());
+            }
+            Err(error)
+                if attempted_retries < retries && error.is::<protocol::RetryableDisconnect>() =>
+            {
+                let delay = Duration::from_secs(1 << attempted_retries.min(2));
+                attempted_retries += 1;
+                eprintln!(
+                    "Connection interrupted. Retrying in {}s ({attempted_retries}/{retries}): {error:#}",
+                    delay.as_secs()
+                );
+                sleep(delay).await;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+async fn send_attempt(
+    source: &mut protocol::PreparedFile,
+    invite: &Invitation,
+) -> Result<protocol::SendReport> {
+    let mut connection = timeout(HANDSHAKE_TIMEOUT, pairing::connect(invite))
+        .await
+        .context("Timed out connecting to the receiver")
+        .and_then(|result| result)
+        .map_err(protocol::retryable_connection_error)?;
+    source
+        .send(&mut connection, &invite.token, transfer_progress("Sent"))
+        .await
 }
 
 fn read_invitation() -> Result<Invitation> {
@@ -107,6 +154,10 @@ async fn receive(output: &Path, listen: SocketAddr) -> Result<()> {
             .accept()
             .await
             .context("Could not accept a sender")?;
+        if let Err(error) = socket.set_nodelay(true) {
+            eprintln!("Could not configure the connection from {peer}: {error}");
+            continue;
+        }
         let mut stream = match timeout(HANDSHAKE_TIMEOUT, acceptor.accept(socket)).await {
             Ok(Ok(stream)) => stream,
             _ => {

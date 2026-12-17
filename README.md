@@ -1,9 +1,8 @@
 # DropBox file transfer
 
-The first milestone is a command-line app for sending one file directly between
-two devices on a local network. It uses TLS 1.3, preserves the source bytes, and
-can resume an interrupted transfer. It needs no account or internet connection
-at runtime.
+DropBox sends one file per invitation between two devices on a local network.
+It uses TLS 1.3, preserves the source bytes, and resumes interrupted transfers.
+The command-line app needs no account or internet connection at runtime.
 
 ## Try it on two computers
 
@@ -13,9 +12,9 @@ Install a current stable Rust toolchain on both computers, then build the app:
 cargo build --release --locked
 ```
 
-1. On the receiving computer, choose a destination folder and listen on the IP
-   address of its Wi-Fi or Ethernet adapter. Replace the example IP with that
-   computer's actual LAN IP.
+1. On the receiving computer, run `./target/release/dropbox addresses` to list
+   local addresses by adapter. Choose a destination folder and use the address
+   of the adapter connected to the sender's network.
 
    ```sh
    ./target/release/dropbox receive --output ./received --listen 192.168.1.20:43210
@@ -28,7 +27,7 @@ cargo build --release --locked
    prompted. Paste just the code, without the `Invitation:` label.
 
    ```sh
-   ./target/release/dropbox send ./example.zip
+   ./target/release/dropbox send ./example.zip --retries 2
    ```
 
 On Windows, use `.\target\release\dropbox.exe` with the same arguments. Use
@@ -36,15 +35,51 @@ On Windows, use `.\target\release\dropbox.exe` with the same arguments. Use
 for access, allow the chosen TCP port only on the intended private network.
 Guest Wi-Fi networks sometimes block devices from reaching one another.
 
-Ethernet uses the same commands. Choose the receiver's Ethernet IP. For a
-direct cable without a router or DHCP server, configure the two Ethernet
-interfaces with addresses in the same private subnet before connecting.
+## Connect by Ethernet
 
-If a transfer stops, run the send command again with the same source file. Use
-the same invitation while the receiver remains open. If the receiver was
-restarted, use its new invitation and the same output folder. The sender reports
-how many bytes it resumed from. Keep the destination folder and its
-`.dropbox-partials` directory until the transfer finishes.
+- **Through a switch or router.** Plug both computers into the same LAN. On the
+  receiver, run `dropbox addresses` and use the Ethernet adapter's IP for
+  `--listen`. You can leave Wi-Fi enabled if the receiver's Ethernet address
+  is on a separate subnet.
+- **One cable between the computers.** If both Ethernet adapters already show
+  IPv4 link-local addresses starting with `169.254.`, try the receiver's
+  address. Otherwise assign them two static addresses on an unused private
+  subnet, for example `192.168.50.10/24` on the receiver and
+  `192.168.50.11/24` on the sender. Leave gateway and DNS blank for this link.
+  Bind the receiver to `192.168.50.10:43210` and use its new invitation. A
+  computer without an Ethernet port can use a compatible USB-to-Ethernet adapter.
+
+## Resume after an interruption
+
+Opt in to automatic reconnects with `--retries 2`. The sender retries temporary
+connection failures with the same invitation and reuses its previously calculated
+file hash. Other errors, such as a rejected invitation or conflicting destination
+file, need to be resolved before trying again.
+
+If the receiver stops or restarts, start it in the same output folder and send
+the same source file with the new invitation. The sender reports how many bytes
+it resumed from. Keep the `.dropbox-partials` directory and keep the source file
+unchanged until the transfer finishes. A forced exit can leave a small amount of
+recently buffered data to retransmit.
+
+## Measure performance
+
+Use Python 3 and the release build for comparable results:
+
+```sh
+python3 scripts/bench_lan.py --binary target/release/dropbox
+```
+
+The benchmark uses synthetic files, times a 256 MiB transfer and 64 separate
+16 KiB transfers, and checks the SHA-256 of every result. It includes process
+startup, pairing, hashing, and saving. You can supply a local IP with
+`--bind-ip`, but both processes still run on one machine.
+
+For a real Wi-Fi or cable measurement, transfer the same large file between two
+computers. Use the receiving adapter's IP for each run, time the send command
+through successful completion, and compare file hashes. If both adapters
+share a subnet, disable Wi-Fi on the test computers for the wired run to make
+sure traffic uses the cable.
 
 ## How it works
 

@@ -1,14 +1,14 @@
 use std::fs::{File as LockFile, Metadata, OpenOptions};
-use std::io::{ErrorKind, SeekFrom};
+use std::io::{self, ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::fs::{self, File};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt, BufWriter};
 use tokio::time::timeout;
 
 const MAGIC: &[u8; 8] = b"DROPBOX\x01";
@@ -30,6 +30,40 @@ impl std::fmt::Display for AuthenticationFailed {
 }
 
 impl std::error::Error for AuthenticationFailed {}
+
+#[derive(Debug)]
+pub struct RetryableDisconnect;
+
+impl std::fmt::Display for RetryableDisconnect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("temporary connection failure")
+    }
+}
+
+pub fn retryable_connection_error(error: anyhow::Error) -> anyhow::Error {
+    if error.chain().any(|cause| {
+        cause.is::<tokio::time::error::Elapsed>()
+            || cause.downcast_ref::<io::Error>().is_some_and(|error| {
+                matches!(
+                    error.kind(),
+                    ErrorKind::BrokenPipe
+                        | ErrorKind::ConnectionAborted
+                        | ErrorKind::ConnectionRefused
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::HostUnreachable
+                        | ErrorKind::NetworkDown
+                        | ErrorKind::NetworkUnreachable
+                        | ErrorKind::NotConnected
+                        | ErrorKind::TimedOut
+                        | ErrorKind::UnexpectedEof
+                )
+            })
+    }) {
+        error.context(RetryableDisconnect)
+    } else {
+        error
+    }
+}
 
 #[derive(Debug)]
 pub struct SendReport {
@@ -60,93 +94,133 @@ enum Reply {
     Rejected(String),
 }
 
-/// Sends one local file over an already authenticated and encrypted connection.
-pub async fn send_file<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S,
-    path: &Path,
-    token: &str,
-    mut progress: impl FnMut(u64, u64),
-) -> Result<SendReport> {
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .context("file name must be UTF-8")?;
-    validate_name(name)?;
-    ensure!(
-        fs::metadata(path).await?.is_file(),
-        "source must be a regular file"
-    );
-    let mut source = File::open(path).await.context("opening the source file")?;
-    let metadata = source.metadata().await?;
-    ensure!(metadata.is_file(), "source must be a regular file");
-    let bytes = metadata.len();
-    let auth = token_bytes(token)?;
-    timeout(AUTH_TIMEOUT, async {
-        stream.write_all(MAGIC).await?;
-        stream.write_all(&auth).await?;
-        stream.flush().await?;
-        ensure!(stream.read_u8().await? == AUTH_OK, AuthenticationFailed);
-        Ok::<_, anyhow::Error>(())
-    })
-    .await
-    .context("pairing timed out")?
-    .context("authenticating to the receiver")?;
+/// Keeps the file and its original identity open across connection retries.
+pub struct PreparedFile {
+    source: File,
+    offer: Offer,
+    modified: Option<SystemTime>,
+    buffer: Vec<u8>,
+}
 
-    // The initial hash identifies the original file across retries. Limit reading to
-    // the initially observed size, then check that the source did not grow.
-    let mut buffer = vec![0u8; BUFFER_SIZE];
-    let sha256 = hash_exact(&mut source, bytes, &mut buffer).await?;
-    ensure!(
-        source.metadata().await?.len() == bytes,
-        "source size changed"
-    );
-    let offer = Offer {
-        name: name.into(),
-        bytes,
-        sha256: hex::encode(sha256),
-    };
-    write_frame(stream, &offer).await?;
-
-    let offset = match read_frame(stream).await? {
-        Reply::Offset(offset) if offset <= bytes => offset,
-        Reply::Stored => {
-            progress(bytes, bytes);
-            return Ok(SendReport {
+impl PreparedFile {
+    pub async fn open(path: &Path) -> Result<Self> {
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("file name must be UTF-8")?;
+        validate_name(name)?;
+        ensure!(
+            fs::metadata(path).await?.is_file(),
+            "source must be a regular file"
+        );
+        let mut source = File::open(path).await.context("opening the source file")?;
+        let metadata = source.metadata().await?;
+        ensure!(metadata.is_file(), "source must be a regular file");
+        let bytes = metadata.len();
+        let modified = metadata.modified().ok();
+        let mut buffer = vec![0u8; BUFFER_SIZE];
+        let sha256 = hash_exact(&mut source, bytes, &mut buffer).await?;
+        let prepared = Self {
+            source,
+            offer: Offer {
+                name: name.into(),
                 bytes,
-                resumed_from: bytes,
-            });
-        }
-        Reply::Rejected(reason) => bail!("receiver rejected the file: {reason:?}"),
-        _ => bail!("unexpected transfer response from receiver"),
-    };
-
-    source.seek(SeekFrom::Start(offset)).await?;
-    progress(offset, bytes);
-    let mut position = offset;
-    while position < bytes {
-        let length = bounded_read(bytes - position, &buffer);
-        source
-            .read_exact(&mut buffer[..length])
-            .await
-            .context("source changed or could not be read")?;
-        timeout(DATA_TIMEOUT, stream.write_all(&buffer[..length]))
-            .await
-            .context("receiver stopped reading; transfer can be retried")??;
-        position += length as u64;
-        progress(position, bytes);
+                sha256: hex::encode(sha256),
+            },
+            modified,
+            buffer,
+        };
+        prepared.check_unchanged().await?;
+        Ok(prepared)
     }
-    timeout(DATA_TIMEOUT, stream.flush())
+
+    async fn check_unchanged(&self) -> Result<()> {
+        let current = self.source.metadata().await?;
+        ensure!(
+            current.len() == self.offer.bytes
+                && self
+                    .modified
+                    .is_none_or(|modified| current.modified().ok() == Some(modified)),
+            "source changed; start a new transfer"
+        );
+        Ok(())
+    }
+
+    pub async fn send<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut S,
+        token: &str,
+        mut progress: impl FnMut(u64, u64),
+    ) -> Result<SendReport> {
+        self.check_unchanged().await?;
+        let bytes = self.offer.bytes;
+        let mut intro = [0u8; MAGIC.len() + TOKEN_SIZE];
+        intro[..MAGIC.len()].copy_from_slice(MAGIC);
+        intro[MAGIC.len()..].copy_from_slice(&token_bytes(token)?);
+        timeout(AUTH_TIMEOUT, async {
+            stream.write_all(&intro).await?;
+            stream.flush().await?;
+            ensure!(stream.read_u8().await? == AUTH_OK, AuthenticationFailed);
+            Ok::<_, anyhow::Error>(())
+        })
         .await
-        .context("receiver stopped reading; transfer can be retried")??;
+        .context("pairing timed out")?
+        .context("authenticating to the receiver")?;
 
-    match read_frame(stream).await? {
-        Reply::Stored => Ok(SendReport {
-            bytes,
-            resumed_from: offset,
-        }),
-        Reply::Rejected(reason) => bail!("receiver could not save the file: {reason:?}"),
-        _ => bail!("unexpected completion response from receiver"),
+        write_frame(stream, &self.offer)
+            .await
+            .map_err(retryable_connection_error)?;
+        let offset = match read_frame(stream)
+            .await
+            .map_err(retryable_connection_error)?
+        {
+            Reply::Offset(offset) if offset <= bytes => offset,
+            Reply::Stored => {
+                progress(bytes, bytes);
+                return Ok(SendReport {
+                    bytes,
+                    resumed_from: bytes,
+                });
+            }
+            Reply::Rejected(reason) => bail!("receiver rejected the file: {reason:?}"),
+            _ => bail!("unexpected transfer response from receiver"),
+        };
+
+        self.source.seek(SeekFrom::Start(offset)).await?;
+        progress(offset, bytes);
+        let mut position = offset;
+        while position < bytes {
+            let length = bounded_read(bytes - position, &self.buffer);
+            self.source
+                .read_exact(&mut self.buffer[..length])
+                .await
+                .context("source changed or could not be read")?;
+            send_payload(stream.write_all(&self.buffer[..length])).await?;
+            position += length as u64;
+            progress(position, bytes);
+        }
+        send_payload(stream.flush()).await?;
+
+        match read_frame(stream)
+            .await
+            .map_err(retryable_connection_error)?
+        {
+            Reply::Stored => Ok(SendReport {
+                bytes,
+                resumed_from: offset,
+            }),
+            Reply::Rejected(reason) => bail!("receiver could not save the file: {reason:?}"),
+            _ => bail!("unexpected completion response from receiver"),
+        }
     }
+}
+
+async fn send_payload(write: impl Future<Output = io::Result<()>>) -> Result<()> {
+    timeout(DATA_TIMEOUT, write)
+        .await
+        .context("receiver stopped reading")
+        .and_then(|result| result.context("writing to the receiver"))
+        .map_err(retryable_connection_error)
 }
 
 /// Receives one file. A network interruption leaves the saved partial
@@ -261,9 +335,10 @@ async fn receive_offer<S: AsyncRead + AsyncWrite + Unpin>(
     write_frame(stream, &Reply::Offset(offset)).await?;
     progress(offset, offer.bytes);
 
+    let mut writer = BufWriter::with_capacity(BUFFER_SIZE, part);
     let transfer = append_from_stream(
         stream,
-        &mut part,
+        &mut writer,
         offset,
         offer.bytes,
         &mut buffer,
@@ -272,8 +347,9 @@ async fn receive_offer<S: AsyncRead + AsyncWrite + Unpin>(
     )
     .await;
     // Flush pending writes even on a disconnect so the next attempt can resume.
-    part.flush().await.context("flushing received bytes")?;
+    writer.flush().await.context("flushing received bytes")?;
     transfer?;
+    let part = writer.into_inner();
     let digest: [u8; 32] = hasher.finalize().into();
     if digest != expected_digest {
         part.set_len(0)
@@ -308,7 +384,7 @@ async fn receive_offer<S: AsyncRead + AsyncWrite + Unpin>(
 
 async fn append_from_stream<S: AsyncRead + Unpin>(
     stream: &mut S,
-    file: &mut File,
+    file: &mut (impl AsyncWrite + Unpin),
     mut position: u64,
     total: u64,
     buffer: &mut [u8],
@@ -365,13 +441,15 @@ async fn reject<S: AsyncWrite + Unpin>(stream: &mut S, reason: &str) -> Result<(
 }
 
 async fn write_frame<S: AsyncWrite + Unpin, T: Serialize>(stream: &mut S, value: &T) -> Result<()> {
-    let frame = serde_json::to_vec(value)?;
+    let mut frame = vec![0u8; 4];
+    serde_json::to_writer(&mut frame, value)?;
+    let length = frame.len() - 4;
     ensure!(
-        frame.len() <= MAX_FRAME,
+        length <= MAX_FRAME,
         "control message exceeds the protocol limit"
     );
+    frame[..4].copy_from_slice(&(length as u32).to_be_bytes());
     timeout(DATA_TIMEOUT, async {
-        stream.write_u32(frame.len() as u32).await?;
         stream.write_all(&frame).await?;
         stream.flush().await
     })

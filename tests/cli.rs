@@ -2,7 +2,7 @@ use std::{
     fs,
     io::{self, BufRead, BufReader, Read, Write},
     net::{Shutdown, SocketAddr, TcpListener, TcpStream},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::mpsc,
     thread::{self, JoinHandle},
@@ -11,6 +11,7 @@ use std::{
 
 const CHILD_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+const INTERRUPT_AFTER: u64 = 1024 * 1024;
 
 struct Process {
     child: Child,
@@ -91,12 +92,13 @@ fn start_receiver(output: &Path) -> (Process, String) {
     (receiver, invite)
 }
 
-fn send_file(path: &Path, invite: &str) -> (ExitStatus, String) {
+fn send_file(path: &Path, invite: &str, options: &[&str]) -> (ExitStatus, String) {
     let mut sender = Process::spawn(
         Command::new(env!("CARGO_BIN_EXE_dropbox"))
             .arg("send")
             .arg(path)
             .arg("--invite-stdin")
+            .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::null()),
     );
@@ -105,7 +107,11 @@ fn send_file(path: &Path, invite: &str) -> (ExitStatus, String) {
     sender.finish()
 }
 
-fn interrupt_once(listener: TcpListener, target: SocketAddr, byte_limit: u64) -> io::Result<u64> {
+fn relay_connection(
+    listener: &TcpListener,
+    target: SocketAddr,
+    byte_limit: Option<u64>,
+) -> io::Result<u64> {
     listener.set_nonblocking(true)?;
     let deadline = Instant::now() + CHILD_TIMEOUT;
     let (sender, _) = loop {
@@ -126,28 +132,37 @@ fn interrupt_once(listener: TcpListener, target: SocketAddr, byte_limit: u64) ->
     }
     let mut to_sender = sender.try_clone()?;
     let mut from_receiver = receiver.try_clone()?;
-    let reverse = thread::spawn(move || io::copy(&mut from_receiver, &mut to_sender));
-    let mut from_sender = sender.try_clone()?.take(byte_limit);
+    let reverse = thread::spawn(move || {
+        let _ = io::copy(&mut from_receiver, &mut to_sender);
+        let _ = to_sender.shutdown(Shutdown::Write);
+    });
     let mut to_receiver = receiver.try_clone()?;
-    let forwarded = io::copy(&mut from_sender, &mut to_receiver);
-    let _ = sender.shutdown(Shutdown::Both);
-    let _ = receiver.shutdown(Shutdown::Both);
+    let forwarded = match byte_limit {
+        Some(limit) => io::copy(&mut (&sender).take(limit), &mut to_receiver),
+        None => io::copy(&mut &sender, &mut to_receiver),
+    };
+    if byte_limit.is_some() || forwarded.is_err() {
+        let _ = sender.shutdown(Shutdown::Both);
+        let _ = receiver.shutdown(Shutdown::Both);
+    } else {
+        let _ = receiver.shutdown(Shutdown::Write);
+    }
     let _ = reverse.join();
     forwarded
 }
 
-#[test]
-fn resumes_an_interrupted_transfer_and_preserves_file_bytes() {
-    let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("example.bin");
-    let destination = temp.path().join("downloads");
+fn sample_file(workspace: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
+    let source = workspace.join("example.bin");
+    let destination = workspace.join("downloads");
     fs::create_dir(&destination).unwrap();
     let original: Vec<u8> = (0..4 * 1024 * 1024)
         .map(|index| (index % 251) as u8)
         .collect();
     fs::write(&source, &original).unwrap();
+    (source, destination, original)
+}
 
-    let (receiver, invite) = start_receiver(&destination);
+fn test_proxy(invite: &str) -> (SocketAddr, TcpListener, String) {
     let (address, credentials) = invite
         .strip_prefix("dropbox-v1://")
         .and_then(|offer| offer.split_once('/'))
@@ -157,19 +172,43 @@ fn resumes_an_interrupted_transfer_and_preserves_file_bytes() {
         .expect("parse receiver address");
     assert!(target.ip().is_loopback());
     let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
-    let interrupted_invite = format!("dropbox-v1://{}/{credentials}", proxy.local_addr().unwrap());
-    let byte_limit = 1024 * 1024;
-    let listener = thread::spawn(move || interrupt_once(proxy, target, byte_limit));
+    let proxy_invite = format!("dropbox-v1://{}/{credentials}", proxy.local_addr().unwrap());
+    (target, proxy, proxy_invite)
+}
 
-    let (status, log) = send_file(&source, &interrupted_invite);
-    assert!(
-        !status.success(),
-        "interrupted transfer reported success: {log}"
-    );
-    assert_eq!(listener.join().unwrap().unwrap(), byte_limit);
-    assert!(!destination.join("example.bin").exists());
+fn wait_for_retained_partial(destination: &Path) -> PathBuf {
+    let deadline = Instant::now() + CHILD_TIMEOUT;
+    let stage = destination.join(".dropbox-partials");
+    loop {
+        if let Ok(entries) = fs::read_dir(&stage) {
+            for entry in entries {
+                let path = entry
+                    .expect("read a partial transfer directory entry")
+                    .path();
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension == "part")
+                    && path.metadata().is_ok_and(|metadata| metadata.len() > 0)
+                {
+                    return path;
+                }
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "receiver did not write a nonempty partial"
+        );
+        thread::sleep(POLL_INTERVAL);
+    }
+}
 
-    let (status, log) = send_file(&source, &invite);
+fn assert_completed(
+    receiver: Process,
+    destination: &Path,
+    original: &[u8],
+    status: ExitStatus,
+    log: &str,
+) -> u64 {
     assert!(status.success(), "resumed sender failed:\n{log}");
     let resumed_from = log
         .split_once("resumed from ")
@@ -180,6 +219,53 @@ fn resumes_an_interrupted_transfer_and_preserves_file_bytes() {
     let (status, log) = receiver.finish();
     assert!(status.success(), "resumed receiver failed:\n{log}");
     assert_eq!(fs::read(destination.join("example.bin")).unwrap(), original);
+    resumed_from
+}
+
+#[test]
+fn resumes_after_receiver_restart_using_a_new_invitation() {
+    let temp = tempfile::tempdir().unwrap();
+    let (source, destination, original) = sample_file(temp.path());
+    let (receiver, invite) = start_receiver(&destination);
+    let (target, proxy, interrupted_invite) = test_proxy(&invite);
+    let listener = thread::spawn(move || relay_connection(&proxy, target, Some(INTERRUPT_AFTER)));
+
+    let (status, log) = send_file(&source, &interrupted_invite, &[]);
+    assert!(
+        !status.success(),
+        "interrupted transfer reported success: {log}"
+    );
+    assert_eq!(listener.join().unwrap().unwrap(), INTERRUPT_AFTER);
+    assert!(!destination.join("example.bin").exists());
+    let partial = wait_for_retained_partial(&destination);
+    drop(receiver);
+    let retained = partial.metadata().unwrap().len();
+
+    let (restarted, new_invite) = start_receiver(&destination);
+    assert!(
+        invite != new_invite,
+        "restart should create a fresh invitation"
+    );
+    let (status, log) = send_file(&source, &new_invite, &[]);
+    let resumed_from = assert_completed(restarted, &destination, &original, status, &log);
+    assert_eq!(resumed_from, retained);
+}
+
+#[test]
+fn sender_automatically_retries_after_a_transport_interruption() {
+    let temp = tempfile::tempdir().unwrap();
+    let (source, destination, original) = sample_file(temp.path());
+    let (receiver, invite) = start_receiver(&destination);
+    let (target, proxy, proxy_invite) = test_proxy(&invite);
+    let listener = thread::spawn(move || {
+        let forwarded = relay_connection(&proxy, target, Some(INTERRUPT_AFTER))?;
+        assert_eq!(forwarded, INTERRUPT_AFTER);
+        relay_connection(&proxy, target, None)
+    });
+
+    let (status, log) = send_file(&source, &proxy_invite, &["--retries", "2"]);
+    assert_completed(receiver, &destination, &original, status, &log);
+    listener.join().unwrap().unwrap();
 }
 
 #[test]
@@ -193,11 +279,13 @@ fn receiving_does_not_overwrite_an_existing_file() {
     fs::write(&existing, b"existing file contents").unwrap();
 
     let (_receiver, invite) = start_receiver(&destination);
-    let (status, log) = send_file(&source, &invite);
+    let (status, log) = send_file(&source, &invite, &["--retries", "2"]);
 
     assert!(
         !status.success(),
         "sender accepted a filename collision: {log}"
     );
+    assert!(log.contains("receiver rejected"), "{log}");
+    assert!(!log.contains("Retrying"), "{log}");
     assert_eq!(fs::read(&existing).unwrap(), b"existing file contents");
 }

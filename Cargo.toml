@@ -10,6 +10,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 fs2 = "0.4"
 hex = "0.4"
+if-addrs = { version = "0.16", features = ["link-local"] }
 rcgen = "0.13"
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

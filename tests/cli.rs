@@ -119,6 +119,8 @@ fn interrupt_once(listener: TcpListener, target: SocketAddr, byte_limit: u64) ->
     };
     let receiver = TcpStream::connect_timeout(&target, CHILD_TIMEOUT)?;
     for connection in [&sender, &receiver] {
+        // Some platforms inherit nonblocking mode from the listening socket.
+        connection.set_nonblocking(false)?;
         connection.set_read_timeout(Some(CHILD_TIMEOUT))?;
         connection.set_write_timeout(Some(CHILD_TIMEOUT))?;
     }

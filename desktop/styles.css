@@ -392,6 +392,8 @@ progress::-moz-progress-bar { border-radius: 5px; background: var(--accent); }
   overflow-wrap: anywhere;
 }
 .activity-list li:first-child { border-top: none; }
+.activity-list li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.activity-list li span { color: var(--muted); }
 .activity-list .empty-activity { padding-block: 2px; color: var(--muted); }
 
 .status-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 41px; margin-top: 4px; }

@@ -88,12 +88,12 @@ jobs:
         env:
           PITLANE_SMOKE_SCREENSHOT: pitlane-preview.png
       - name: Save desktop preview
-        if: runner.os == 'Linux'
+        if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v7
         with:
           name: pitlane-preview
           path: desktop/pitlane-preview.png
-          if-no-files-found: error
+          if-no-files-found: warn
       - name: Package the native desktop app
         run: npm run package:dir -- --${{ matrix.arch }}
         working-directory: desktop

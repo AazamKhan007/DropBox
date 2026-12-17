@@ -3,7 +3,8 @@ const { createHash, randomBytes } = require('node:crypto');
 const { mkdtemp, mkdir, writeFile, readFile, rm } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { _electron: electron, expect } = require('playwright');
+const { _electron: electron } = require('playwright');
+const { expect } = require('playwright/test');
 
 (async () => {
   const workspace = await mkdtemp(path.join(os.tmpdir(), 'pitlane-ui-'));

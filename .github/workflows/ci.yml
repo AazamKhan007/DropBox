@@ -1,4 +1,4 @@
-name: Transfer engine
+name: Transfer engine and desktop
 
 on:
   push:
@@ -16,15 +16,31 @@ jobs:
           - os: ubuntu-22.04
             artifact: linux-x64
             binary: dropbox
+            arch: x64
+            package: linux-unpacked
+            executable: pitlane
+            resources: resources
           - os: windows-latest
             artifact: windows-x64
             binary: dropbox.exe
+            arch: x64
+            package: win-unpacked
+            executable: Pitlane.exe
+            resources: resources
           - os: macos-15
             artifact: macos-apple-silicon
             binary: dropbox
+            arch: arm64
+            package: mac-arm64/Pitlane.app
+            executable: Contents/MacOS/Pitlane
+            resources: Contents/Resources
           - os: macos-15-intel
             artifact: macos-intel
             binary: dropbox
+            arch: x64
+            package: mac/Pitlane.app
+            executable: Contents/MacOS/Pitlane
+            resources: Contents/Resources
     name: ${{ matrix.artifact }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -34,24 +50,114 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
-      - name: Build downloadable CLI
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Build the CLI and desktop transfer engine
         run: cargo +stable build --locked --release
-      - name: Prepare desktop artifact
+      - name: Prepare the CLI artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           CLI_BINARY: ${{ matrix.binary }}
         run: |
-          mkdir -p dist
-          cp "target/release/$CLI_BINARY" dist/
-          cp README.md dist/
-          "./dist/$CLI_BINARY" --version
-      - name: Upload desktop artifact
+          mkdir -p dist/cli
+          cp "target/release/$CLI_BINARY" dist/cli/
+          cp README.md dist/cli/
+          "./dist/cli/$CLI_BINARY" --version
+      - name: Upload the CLI artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
         with:
           name: dropbox-${{ matrix.artifact }}
-          path: dist/
+          path: dist/cli/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install pinned desktop dependencies
+        run: npm ci
+        working-directory: desktop
+      - name: Check desktop JavaScript
+        run: npm run check
+        working-directory: desktop
+      - name: Exercise the desktop UI with a real encrypted transfer
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke
+        working-directory: desktop
+        env:
+          PITLANE_SMOKE_SCREENSHOT: pitlane-preview.png
+      - name: Save desktop preview
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pitlane-preview
+          path: desktop/pitlane-preview.png
+          if-no-files-found: error
+      - name: Package the native desktop app
+        run: npm run package:dir -- --${{ matrix.arch }}
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify the app bundle and run its bundled transfer engine
+        shell: bash
+        working-directory: desktop
+        env:
+          APP_DIR: release/${{ matrix.package }}
+          APP_EXECUTABLE: ${{ matrix.executable }}
+          RESOURCES_DIR: ${{ matrix.resources }}
+          CLI_BINARY: ${{ matrix.binary }}
+        run: |
+          test -x "$APP_DIR/$APP_EXECUTABLE"
+          "$APP_DIR/$RESOURCES_DIR/bin/$CLI_BINARY" --version
+          node - "$APP_DIR/$RESOURCES_DIR/app.asar" <<'JS'
+          const path = require('node:path');
+          const { statFile } = require('@electron/asar');
+          for (const entry of [
+            'main.js',
+            'preload.js',
+            'index.html',
+            'styles.css',
+            'gauge.js',
+            'renderer.js',
+            'node_modules/@fontsource/barlow/LICENSE',
+            'node_modules/@fontsource/barlow/files/barlow-latin-400-normal.woff2',
+            'node_modules/@fontsource/barlow-condensed/LICENSE',
+            'node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-400-normal.woff2',
+          ]) statFile(process.argv[2], path.join(...entry.split('/')));
+          JS
+      - name: Archive macOS and Linux desktop app
+        if: runner.os != 'Windows' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          APP_DIR: desktop/release/${{ matrix.package }}
+          ARTIFACT: pitlane-${{ matrix.artifact }}
+        run: |
+          mkdir -p dist/desktop
+          archive="$PWD/dist/desktop/$ARTIFACT.tar.gz"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            tar -czf "$archive" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
+          else
+            mkdir -p dist/package
+            mv "$APP_DIR" dist/package/Pitlane
+            tar -czf "$archive" -C dist/package Pitlane
+          fi
+      - name: Archive Windows desktop app
+        if: runner.os == 'Windows' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          APP_DIR: desktop/release/${{ matrix.package }}
+          ARTIFACT: pitlane-${{ matrix.artifact }}
+        run: |
+          New-Item -ItemType Directory -Path dist/desktop, dist/package | Out-Null
+          Move-Item -LiteralPath $env:APP_DIR -Destination dist/package/Pitlane
+          Compress-Archive -LiteralPath dist/package/Pitlane -DestinationPath "dist/desktop/$env:ARTIFACT.zip"
+      - name: Upload the portable desktop app
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pitlane-${{ matrix.artifact }}
+          path: dist/desktop/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30

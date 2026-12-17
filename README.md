@@ -1,4 +1,54 @@
-# DropBox file transfer
+# Pitlane · DropBox file transfer
+
+Pitlane is the racing-inspired desktop interface for the DropBox transfer
+engine. Select a file, paste the receiving device's invitation, and send.
+The live dashboard shows measured MB/s, peak speed, bytes and progress.
+
+## Download the desktop app
+
+Open [GitHub Actions](https://github.com/AazamKhan007/DropBox/actions/workflows/ci.yml),
+select the latest successful run on `main`, then download the `pitlane-`
+artifact for your computer. Sign in to GitHub if necessary.
+
+| Computer | Desktop artifact | Open after extraction |
+| --- | --- | --- |
+| Windows x64 | `pitlane-windows-x64` | `Pitlane/Pitlane.exe` |
+| Apple Silicon Mac | `pitlane-macos-apple-silicon` | `Pitlane.app` |
+| Intel Mac | `pitlane-macos-intel` | `Pitlane.app` |
+| Linux x64 | `pitlane-linux-x64` | `Pitlane/pitlane` |
+
+Extract the downloaded artifact, then extract the ZIP or TAR.GZ inside it.
+Keep the whole app folder together. These test builds have no commercial
+code-signing certificate or macOS notarization. Your OS may require you to
+approve opening the downloaded app. Mobile apps are a later milestone.
+
+Connect both computers to the same Wi-Fi or Ethernet network. On the
+receiver, choose **Receive**, the save folder and the local network address.
+Choose **Start receiver**, then **Copy** to share its invitation privately.
+On the sender, choose **Send**, pick or drop one file, paste the invitation,
+and choose **Send file**. **Cancel transfer** stops the operation and retains
+received progress for a retry.
+
+For a two-window test on one computer, select the `127.0.0.1` address in
+the receiving window. For two computers, select the receiving computer's
+Wi-Fi or Ethernet address. At completion the engine verifies the file's
+SHA-256. Instantaneous speed returns to zero when idle, with peak speed
+retained until the next transfer.
+
+## Develop the desktop UI
+
+Build the release engine with Rust, then run `npm ci` and `npm start` in
+`desktop/`. This needs Node.js 22.12 or later. `npm run package:dir`
+creates the native app for the current OS. The app bundles the Rust engine
+and runs it locally. Invitations stay in memory and are passed via standard
+input. The sandboxed renderer has a limited preload API.
+
+Run `npm run smoke` on a desktop session or `xvfb-run -a npm run smoke` on
+Linux CI. The test opens two real app windows, selects a temporary file,
+transfers it over localhost, verifies SHA-256, checks measured speed and
+exercises stopping and restarting a receiver.
+
+## Command-line engine
 
 DropBox sends one file per invitation between two devices on a local network.
 It uses TLS 1.3, preserves the source bytes, and resumes interrupted transfers.

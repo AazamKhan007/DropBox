@@ -1,0 +1,63 @@
+{
+  "name": "pitlane-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A desktop interface for direct encrypted file transfers.",
+  "main": "main.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check gauge.js && node --check renderer.js",
+    "package:dir": "electron-builder --dir",
+    "smoke": "node smoke.cjs"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1"
+  },
+  "devDependencies": {
+    "electron": "45.8.1",
+    "electron-builder": "26.18.0",
+    "playwright": "1.66.0"
+  },
+  "build": {
+    "appId": "com.pitlane.transfer",
+    "productName": "Pitlane",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "styles.css",
+      "gauge.js",
+      "renderer.js",
+      "node_modules/@fontsource/**"
+    ],
+    "mac": {
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "signAndEditExecutable": false
+    },
+    "linux": {
+      "category": "Utility",
+      "executableName": "pitlane"
+    },
+    "extraResources": [
+      {
+        "from": "../target/release",
+        "to": "bin",
+        "filter": [
+          "dropbox",
+          "dropbox.exe"
+        ]
+      }
+    ]
+  }
+}

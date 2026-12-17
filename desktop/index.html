@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>Pitlane · Local file transfer</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./gauge.js" defer></script>
+    <script src="./renderer.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-content">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="wordmark">Pitlane</span>
+          <span class="brand-description">Local file transfer</span>
+        </div>
+        <span class="network-pill"><span class="network-indicator" aria-hidden="true"></span> Local network</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div class="intro">
+        <h1>File transfer<span>.</span></h1>
+        <p>Send files directly between devices on Wi-Fi or Ethernet.</p>
+      </div>
+
+      <div class="workspace">
+        <section class="card operations" aria-label="Transfer controls">
+          <div class="tablist" role="tablist" aria-label="Transfer direction">
+            <button class="tab" type="button" role="tab" id="send-tab" aria-selected="true" aria-controls="send-panel">
+              <span class="tab-arrow" aria-hidden="true">↗</span> Send
+            </button>
+            <button class="tab" type="button" role="tab" id="receive-tab" aria-selected="false" aria-controls="receive-panel" tabindex="-1">
+              <span class="tab-arrow" aria-hidden="true">↙</span> Receive
+            </button>
+          </div>
+
+          <div class="operation-panel" id="send-panel" role="tabpanel" aria-labelledby="send-tab">
+            <div class="drop-target" id="drop-target">
+              <span class="file-icon" aria-hidden="true"><span></span></span>
+              <span class="drop-title">Drop a file here</span>
+              <button class="button button-secondary file-button" type="button" id="choose-file">Choose file</button>
+            </div>
+            <div class="selection" aria-live="polite">
+              <span class="selection-icon" aria-hidden="true"></span>
+              <span id="file-name">No file selected</span>
+              <span id="file-detail" class="selection-detail"></span>
+            </div>
+            <label class="field">
+              <span>Receiver invitation</span>
+              <textarea id="invite-input" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste the invitation from the receiving device"></textarea>
+            </label>
+            <button class="button button-primary" type="button" id="send-button" disabled>
+              Send file <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <div class="operation-panel receive-panel" id="receive-panel" role="tabpanel" aria-labelledby="receive-tab" hidden>
+            <div class="field">
+              <span>Save to</span>
+              <div class="folder-picker">
+                <span id="folder-name">No folder selected</span>
+                <button class="button button-secondary" type="button" id="choose-folder">Choose folder</button>
+              </div>
+            </div>
+            <label class="field">
+              <span>Network address</span>
+              <select id="address-select">
+                <option value="" disabled selected>Select a local address</option>
+              </select>
+            </label>
+            <button class="button button-primary" type="button" id="receive-button" disabled>
+              Start receiver <span aria-hidden="true">↙</span>
+            </button>
+            <div class="invitation-box field" id="invitation-box" hidden>
+              <label for="invitation-code">One-time invitation</label>
+              <div class="invitation-row">
+                <textarea id="invitation-code" rows="2" spellcheck="false" readonly></textarea>
+                <button class="button button-secondary" type="button" id="copy-code">Copy</button>
+              </div>
+              <span class="field-hint">Share it only with the sender.</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card telemetry" aria-labelledby="telemetry-title">
+          <div class="telemetry-heading">
+            <h2 id="telemetry-title">Live speed</h2>
+            <span class="live-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+          </div>
+          <div class="gauge">
+            <canvas id="speed-gauge" width="500" height="260" aria-hidden="true"></canvas>
+            <div class="gauge-readout" aria-label="Transfer speed in megabytes per second">
+              <span id="speed-value" class="gauge-number">0</span>
+              <span class="gauge-unit">MB/s</span>
+            </div>
+          </div>
+          <div class="telemetry-summary">
+            <div class="stat">
+              <span class="stat-label">Peak speed</span>
+              <span class="stat-value" id="peak-value">0 MB/s</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Transferred</span>
+              <span class="stat-value" id="bytes-value">0 B</span>
+            </div>
+          </div>
+          <div class="progress-summary">
+            <div class="progress-caption">
+              <label for="progress-bar">Progress</label>
+              <span id="progress-label">0%</span>
+            </div>
+            <progress id="progress-bar" value="0" max="100">0%</progress>
+          </div>
+        </section>
+      </div>
+
+      <section class="card activity" aria-labelledby="activity-title">
+        <div class="activity-heading"><h2 id="activity-title">Activity</h2></div>
+        <ul id="activity-list" class="activity-list" aria-live="polite">
+          <li class="empty-activity">No transfers yet</li>
+        </ul>
+      </section>
+
+      <footer class="status-footer">
+        <div class="status" role="status">
+          <span id="status-badge" class="status-badge" data-state="idle">Idle</span>
+          <span id="status-text">Ready to transfer</span>
+        </div>
+        <button class="button button-secondary cancel-button" type="button" id="cancel-button" hidden>Cancel transfer</button>
+      </footer>
+    </main>
+  </body>
+</html>

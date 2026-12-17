@@ -7,26 +7,10 @@ use if_addrs::IfOperStatus;
 const EXAMPLE_PORT: u16 = 43210;
 
 pub fn print_addresses() -> Result<()> {
-    let interfaces = if_addrs::get_if_addrs().context("Could not list network interfaces")?;
-    let mut candidates: Vec<_> = interfaces
-        .into_iter()
-        .filter(|interface| {
-            matches!(
-                interface.oper_status,
-                IfOperStatus::Up | IfOperStatus::Unknown
-            )
-        })
-        .filter_map(|interface| {
-            let ip = interface.ip().to_canonical();
-            usable_address(ip).then_some((ip, interface.name))
-        })
-        .collect();
-
+    let mut candidates = interface_addresses()?;
     if candidates.iter().any(|(ip, _)| !ip.is_loopback()) {
         candidates.retain(|(ip, _)| !ip.is_loopback());
     }
-    candidates.sort_unstable();
-    candidates.dedup();
 
     let mut out = io::stdout().lock();
     if candidates.is_empty() {
@@ -55,6 +39,37 @@ pub fn print_addresses() -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+pub fn selectable_addresses() -> Result<Vec<(IpAddr, String)>> {
+    let mut candidates = interface_addresses()?;
+    if !candidates.iter().any(|(ip, _)| ip.is_loopback()) {
+        candidates.push((Ipv4Addr::LOCALHOST.into(), "loopback".into()));
+    }
+    // Keep addresses for other devices first, but show loopback for same-host use.
+    candidates.sort_by_key(|(ip, _)| ip.is_loopback());
+    Ok(candidates)
+}
+
+fn interface_addresses() -> Result<Vec<(IpAddr, String)>> {
+    let interfaces = if_addrs::get_if_addrs().context("Could not list network interfaces")?;
+    let mut candidates: Vec<_> = interfaces
+        .into_iter()
+        .filter(|interface| {
+            matches!(
+                interface.oper_status,
+                IfOperStatus::Up | IfOperStatus::Unknown
+            )
+        })
+        .filter_map(|interface| {
+            let ip = interface.ip().to_canonical();
+            usable_address(ip).then_some((ip, interface.name))
+        })
+        .collect();
+
+    candidates.sort_unstable();
+    candidates.dedup();
+    Ok(candidates)
 }
 
 fn usable_address(ip: IpAddr) -> bool {

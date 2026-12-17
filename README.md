@@ -4,20 +4,39 @@ DropBox sends one file per invitation between two devices on a local network.
 It uses TLS 1.3, preserves the source bytes, and resumes interrupted transfers.
 The command-line app needs no account or internet connection at runtime.
 
+## Download a desktop test build
+
+Open [GitHub Actions](https://github.com/AazamKhan007/DropBox/actions/workflows/ci.yml),
+select the latest successful run on `main`, and scroll to **Artifacts**.
+Sign in to GitHub if the download is unavailable. Choose the ZIP for your computer:
+
+| Computer | Artifact |
+| --- | --- |
+| Windows x64 | `dropbox-windows-x64` |
+| Mac with an Apple chip | `dropbox-macos-apple-silicon` |
+| Mac with an Intel processor | `dropbox-macos-intel` |
+| Linux x64 (Ubuntu 22.04 or compatible) | `dropbox-linux-x64` |
+
+Extract the ZIP and open a terminal in that folder. On macOS or Linux, run
+`chmod +x dropbox` because the downloaded archive may not preserve the
+executable bit. These are command-line test builds. The iPhone and Android
+apps are planned for a later milestone.
+
+If you prefer to build from source, clone this repo with Git, install stable
+Rust, and run `cargo build --release --locked` in the checkout. The executable
+will be in `target/release/`.
+
 ## Try it on two computers
 
-Install a current stable Rust toolchain on both computers, then build the app:
+Connect both computers to the same Wi-Fi or Ethernet network. In each terminal,
+work from the folder containing the executable.
 
-```sh
-cargo build --release --locked
-```
-
-1. On the receiving computer, run `./target/release/dropbox addresses` to list
+1. On the receiving computer, run `./dropbox addresses` to list
    local addresses by adapter. Choose a destination folder and use the address
    of the adapter connected to the sender's network.
 
    ```sh
-   ./target/release/dropbox receive --output ./received --listen 192.168.1.20:43210
+   ./dropbox receive --output ./received --listen 192.168.1.20:43210
    ```
 
 2. Copy the value that follows `Invitation:` and give it privately to the
@@ -27,10 +46,10 @@ cargo build --release --locked
    prompted. Paste just the code, without the `Invitation:` label.
 
    ```sh
-   ./target/release/dropbox send ./example.zip --retries 2
+   ./dropbox send ./example.zip --retries 2
    ```
 
-On Windows, use `.\target\release\dropbox.exe` with the same arguments. Use
+On Windows, use `.\dropbox.exe` in place of `./dropbox`. Use
 `127.0.0.1:0` for a two-terminal demo on one computer. If a host firewall prompts
 for access, allow the chosen TCP port only on the intended private network.
 Guest Wi-Fi networks sometimes block devices from reaching one another.

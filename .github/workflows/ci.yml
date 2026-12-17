@@ -12,7 +12,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-22.04
+            artifact: linux-x64
+            binary: dropbox
+          - os: windows-latest
+            artifact: windows-x64
+            binary: dropbox.exe
+          - os: macos-15
+            artifact: macos-apple-silicon
+            binary: dropbox
+          - os: macos-15-intel
+            artifact: macos-intel
+            binary: dropbox
+    name: ${{ matrix.artifact }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -21,3 +34,24 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
+      - name: Build downloadable CLI
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: cargo +stable build --locked --release
+      - name: Prepare desktop artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          CLI_BINARY: ${{ matrix.binary }}
+        run: |
+          mkdir -p dist
+          cp "target/release/$CLI_BINARY" dist/
+          cp README.md dist/
+          "./dist/$CLI_BINARY" --version
+      - name: Upload desktop artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dropbox-${{ matrix.artifact }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

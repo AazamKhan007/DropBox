@@ -193,6 +193,15 @@ class TransferEngine(
     }
 
     private fun receiveFile(directory: File, input: DataInputStream, output: DataOutputStream): File {
+        // A private directory can be shared by more than one app activity. Hold
+        // the lock while checking destinations, writing partials and publishing.
+        RandomAccessFile(File(directory, RECEIVE_LOCK), "rw").use { lockFile ->
+            val lock = lockFile.channel.tryLock() ?: throw IOException("Another receive is in progress.")
+            lock.use { return receiveLocked(directory, input, output) }
+        }
+    }
+
+    private fun receiveLocked(directory: File, input: DataInputStream, output: DataOutputStream): File {
         val offer = readFrame(input) as? JSONObject ?: throw IOException("Invalid file offer.")
         require(offer.length() == 3) { "Invalid file offer." }
         val name = offer.getString("name")
@@ -257,9 +266,9 @@ class TransferEngine(
                 file.fd.sync()
             }
         }
-        // Atomic same-filesystem publication also refuses filename collisions.
-        Files.createLink(destination.toPath(), partial.toPath())
-        Files.delete(partial.toPath())
+        // An Android app can rename files in private storage. Creating another
+        // hard link is restricted on some Android versions and devices.
+        Files.move(partial.toPath(), destination.toPath())
         writeFrame(output, "\"Stored\"")
         return destination
     }
@@ -328,6 +337,7 @@ class TransferEngine(
     companion object {
         private val MAGIC = byteArrayOf(68, 82, 79, 80, 66, 79, 88, 1)
         private const val BUFFER_SIZE = 256 * 1024
+        private const val RECEIVE_LOCK = ".pitlane-receive.lock"
 
         fun addresses(): List<String> {
             val result = mutableListOf<String>()
@@ -347,6 +357,7 @@ class TransferEngine(
             require(name.isNotEmpty() && name.toByteArray(Charsets.UTF_8).size <= 240
                 && !name.startsWith(' ') && !name.endsWith(' ') && !name.endsWith('.')
                 && !name.equals(".dropbox-partials", ignoreCase = true)
+                && !name.equals(RECEIVE_LOCK, ignoreCase = true)
                 && name.none { it.isISOControl() || it in "/\\:*?\"<>|"
                     || it == '\u061c' || it in '\u200e'..'\u200f'
                     || it in '\u2028'..'\u202e' || it in '\u2066'..'\u2069' }) {

@@ -194,7 +194,7 @@ class MainActivity : Activity() {
             { phase -> runOnUiThread { if (id == generation) status.text = "$phase · Keep Pitlane open during the test." } },
             { count, total ->
                 val now = SystemClock.elapsedRealtime()
-                if (lastSample == null || now - lastUpdate >= 200 || count == total) {
+                if (lastUpdate == 0L || now - lastUpdate >= 200 || count == total) {
                     val sampleTime = now
                     lastUpdate = now
                     runOnUiThread {

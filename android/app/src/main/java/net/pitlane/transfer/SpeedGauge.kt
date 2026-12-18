@@ -19,7 +19,7 @@ class SpeedGauge(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val scale = resources.displayMetrics.density
-        val radius = (width / 2f - 25 * scale).coerceAtLeast(1f)
+        val radius = (width / 2f - 25 * scale).coerceIn(1f, (height * .54f).coerceAtLeast(1f))
         val cx = width / 2f
         val cy = height * 0.54f
         val oval = RectF(cx - radius, cy - radius * .68f, cx + radius, cy + radius * .68f)

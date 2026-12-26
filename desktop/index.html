@@ -50,8 +50,8 @@
               <span id="file-detail" class="selection-detail"></span>
             </div>
             <label class="field">
-              <span>Receiver invitation</span>
-              <textarea id="invite-input" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste the invitation from the receiving device"></textarea>
+              <span>Paste receiver's code</span>
+              <textarea id="invite-input" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Ask the other person to tap Receive and copy their code"></textarea>
             </label>
             <button class="button button-primary" type="button" id="send-button" disabled>
               Send file <span aria-hidden="true">↗</span>
@@ -66,14 +66,17 @@
                 <button class="button button-secondary" type="button" id="choose-folder">Choose folder</button>
               </div>
             </div>
-            <label class="field">
-              <span>Network address</span>
+            <p class="connection-help">Connect both devices to the same Wi-Fi or Ethernet, then share your code.</p>
+            <details class="field connection-settings">
+              <summary>Connection settings</summary>
+              <label for="address-select">Network interface</label>
               <select id="address-select">
                 <option value="" disabled selected>Select a local address</option>
               </select>
-            </label>
+              <span class="field-hint">Choose another connection if the devices cannot connect.</span>
+            </details>
             <button class="button button-primary" type="button" id="receive-button" disabled>
-              Start receiver <span aria-hidden="true">↙</span>
+              Create receive code <span aria-hidden="true">↙</span>
             </button>
             <div class="invitation-box field" id="invitation-box" hidden>
               <label for="invitation-code">One-time invitation</label>

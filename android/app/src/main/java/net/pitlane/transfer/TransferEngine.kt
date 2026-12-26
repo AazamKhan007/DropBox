@@ -340,17 +340,22 @@ class TransferEngine(
         private const val RECEIVE_LOCK = ".pitlane-receive.lock"
 
         fun addresses(): List<String> {
-            val result = mutableListOf<String>()
+            val result = mutableListOf<Pair<String, String>>()
             for (network in Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!network.isUp || network.isLoopback) continue
+                val name = network.name.lowercase(Locale.ROOT)
+                if (listOf("rmnet", "ccmni", "pdp", "v4-", "tun", "dummy", "sit", "ip6tnl")
+                        .any { name.startsWith(it) }) continue
                 for (address in Collections.list(network.inetAddresses)) {
                     if (address.address.size == 4 && !address.isLoopbackAddress
                         && !address.isAnyLocalAddress && !address.isMulticastAddress) {
-                        address.hostAddress?.let { result.add(it) }
+                        address.hostAddress?.let { result.add(it to name) }
                     }
                 }
             }
-            return result.distinct().sorted()
+            return result.sortedWith(compareBy<Pair<String, String>> {
+                if (it.second.startsWith("wlan") || it.second.startsWith("eth")) 0 else 1
+            }.thenBy { it.first }).map { it.first }.distinct()
         }
 
         private fun validateName(name: String) {

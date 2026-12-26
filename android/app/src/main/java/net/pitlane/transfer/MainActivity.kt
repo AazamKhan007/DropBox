@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.LinkAddress
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -36,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var invitationBox: LinearLayout
     private lateinit var invitationText: TextView
     private lateinit var addresses: Spinner
+    private lateinit var connectionSettings: LinearLayout
     private lateinit var cancel: Button
     private lateinit var save: Button
     private lateinit var progress: ProgressBar
@@ -81,9 +84,9 @@ class MainActivity : Activity() {
         }
         controls.add(choose)
         sendPanel.addView(choose)
-        sendPanel.addView(label("Receiver invitation", 14))
+        sendPanel.addView(label("Paste receiver's code", 14))
         inviteInput = EditText(this).apply {
-            hint = "Paste the code from the receiving device"
+            hint = "Ask the other person to tap Receive and copy their code"
             setTextColor(white); setHintTextColor(muted); textSize = 14f
             minLines = 2; maxLines = 4; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -94,11 +97,17 @@ class MainActivity : Activity() {
         val send = button("Send file  ↗", true) { startSend() }
         controls.add(send); sendPanel.addView(send); root.addView(sendPanel)
         receivePanel = card()
-        receivePanel.addView(label("Network address", 14))
+        receivePanel.addView(label("Connect both devices to the same Wi-Fi, then share your code.", 14).apply { setTextColor(muted) })
+        connectionSettings = column().apply { visibility = View.GONE }
+        receivePanel.addView(button("Connection settings") {
+            connectionSettings.visibility = if (connectionSettings.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        })
+        connectionSettings.addView(label("Network interface", 14))
         addresses = Spinner(this)
-        controls.add(addresses); receivePanel.addView(addresses)
-        receivePanel.addView(label("Choose Wi-Fi for another device, or 127.0.0.1 for a test on this phone.", 13).apply { setTextColor(muted) })
-        val receive = button("Start receiver  ↙", true) { startReceive() }
+        controls.add(addresses); connectionSettings.addView(addresses)
+        connectionSettings.addView(label("Choose another connection if the devices cannot connect.", 13).apply { setTextColor(muted) })
+        receivePanel.addView(connectionSettings)
+        val receive = button("Create receive code  ↙", true) { startReceive() }
         controls.add(receive); receivePanel.addView(receive)
         invitationBox = column()
         invitationBox.addView(label("Share this invitation only with the sender.", 13))
@@ -170,6 +179,12 @@ class MainActivity : Activity() {
     private fun loadAddresses() {
         ips = TransferEngine.addresses()
         addresses.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ips)
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val active = connectivity.activeNetwork?.let { connectivity.getLinkProperties(it) }
+            ?.linkAddresses?.mapNotNull(LinkAddress::getAddress)?.mapNotNull { it.hostAddress }
+            ?: emptyList()
+        val selected = ips.indexOfFirst { it in active }
+        if (selected >= 0) addresses.setSelection(selected)
     }
     private fun setBusy(value: Boolean) {
         busy = value
@@ -258,7 +273,9 @@ class MainActivity : Activity() {
         }
     }
     private fun startReceive() {
-        val address = addresses.selectedItem as? String ?: return
+        if (ips.isEmpty()) loadAddresses()
+        val address = addresses.selectedItem as? String
+        if (address == null) { status.text = "Connect to Wi-Fi or Ethernet, then try again."; return }
         val (id, transfer) = begin()
         worker.execute {
             try {

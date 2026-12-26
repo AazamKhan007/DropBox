@@ -300,8 +300,20 @@
         option.listen,
       ));
     }
-    const lan = addresses.find((option) => !option.address.startsWith('127.') && option.address !== '::1');
-    ui['address-select'].value = (lan || addresses[0])?.listen || '';
+    const ranked = [...addresses].sort((a, b) => scoreConnection(b) - scoreConnection(a));
+    const lan = ranked.find((option) => scoreConnection(option) > 0);
+    ui['address-select'].value = lan?.listen || '';
+    if (!lan) status('error', 'Connect to Wi-Fi or Ethernet, or choose an address in Connection settings.');
     refreshControls();
   }).catch((error) => status('error', message(error)));
+
+  function scoreConnection(option) {
+    const name = option.interface.toLowerCase();
+    const ip = option.address.toLowerCase();
+    if (ip.startsWith('127.') || ip === '::1') return 0;
+    if (/^(docker|br-|veth|virbr|vethernet|vmnet|vbox|tailscale|tun|tap|utun|zt)/.test(name)) return -1;
+    const ipv4 = ip.includes('.');
+    if (/^(wl|wifi|wi-fi|wlan|en|eth|ethernet)/.test(name)) return ipv4 ? 40 : 20;
+    return ipv4 ? 30 : 10;
+  }
 })();

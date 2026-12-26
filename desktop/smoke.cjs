@@ -37,6 +37,7 @@ const { expect } = require('playwright/test');
     await receiver.page.locator('#receive-tab').click();
     await receiver.page.locator('#choose-folder').click();
     await expect(receiver.page.locator('#folder-name')).toHaveText('received');
+    await receiver.page.locator('.connection-settings summary').click();
     await receiver.page.locator('#address-select').selectOption('127.0.0.1:0');
     await receiver.page.locator('#receive-button').click();
     await expect(receiver.page.locator('#invitation-box')).toBeVisible();

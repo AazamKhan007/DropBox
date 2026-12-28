@@ -1,10 +1,11 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { stat } = require('node:fs/promises');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
+const QRCode = require('qrcode');
 
 const exec = promisify(execFile);
 const pagePath = path.join(__dirname, 'index.html');
@@ -21,6 +22,7 @@ let output;
 let addresses = [];
 let job;
 let nextId = 0;
+let cameraAllowed = false;
 
 function handle(channel, fn) {
   ipcMain.handle(`pitlane:${channel}`, (event, ...args) => {
@@ -89,7 +91,9 @@ function engineEvent(current, event) {
       if (current.mode === 'receive' && typeof event.value === 'string'
           && invitePattern.test(event.value)) {
         current.invitation = event.value;
-        sendEvent(current, { type: 'invitation', value: event.value });
+        QRCode.toDataURL(event.value, { errorCorrectionLevel: 'M', margin: 2, width: 320 })
+          .then((qr) => sendEvent(current, { type: 'invitation', value: event.value, qr }))
+          .catch(() => sendEvent(current, { type: 'invitation', value: event.value }));
       }
       break;
     case 'progress':
@@ -173,6 +177,28 @@ handle('setup', async () => {
     throw new Error('Could not start the transfer engine. Make sure the app is fully extracted.');
   }
 });
+handle('refresh-addresses', async () => {
+  requireIdle();
+  return localAddresses();
+});
+handle('camera-permission', (allowed) => {
+  cameraAllowed = allowed === true;
+});
+handle('open-wifi-settings', async () => {
+  if (process.platform === 'win32') return shell.openExternal('ms-settings:network-wifi');
+  if (process.platform === 'darwin') return shell.openExternal('x-apple.systempreferences:com.apple.preference.network');
+  for (const [program, args] of [['gnome-control-center', ['wifi']], ['nm-connection-editor', []]]) {
+    try {
+      await new Promise((resolve, reject) => {
+        const child = spawn(program, args, { stdio: 'ignore', detached: true });
+        child.once('error', reject);
+        child.once('spawn', () => { child.unref(); resolve(); });
+      });
+      return;
+    } catch { /* Try the next settings app. */ }
+  }
+  throw new Error('Open your computer’s Wi-Fi settings to join the phone hotspot.');
+});
 handle('pick-file', async () => {
   requireIdle();
   const selection = await dialog.showOpenDialog(window, { properties: ['openFile'] });
@@ -227,9 +253,13 @@ function openWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(contents === window.webContents && permission === 'media' && cameraAllowed
+      && details.mediaTypes?.includes('video') && !details.mediaTypes?.includes('audio'));
+  });
   window.once('ready-to-show', () => window?.show());
   window.once('closed', () => {
+    cameraAllowed = false;
     if (job) {
       job.cancelled = true;
       job.child.kill();

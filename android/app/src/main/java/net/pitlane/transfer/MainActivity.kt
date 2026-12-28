@@ -6,17 +6,27 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.LinkAddress
+import android.net.wifi.WifiManager
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
+import com.google.zxing.common.BitMatrix
+import com.google.zxing.integration.android.IntentIntegrator
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -37,14 +47,19 @@ class MainActivity : Activity() {
     private lateinit var bytesLabel: TextView
     private lateinit var invitationBox: LinearLayout
     private lateinit var invitationText: TextView
+    private lateinit var invitationQr: ImageView
     private lateinit var addresses: Spinner
     private lateinit var connectionSettings: LinearLayout
+    private lateinit var connectionNote: TextView
+    private lateinit var hotspotButton: Button
+    private var hotspot: WifiManager.LocalOnlyHotspotReservation? = null
     private lateinit var cancel: Button
     private lateinit var save: Button
     private lateinit var progress: ProgressBar
     private lateinit var gauge: SpeedGauge
     private val controls = mutableListOf<View>()
     private var ips = emptyList<String>()
+    private var usbMode = false
     private var selected: Uri? = null
     private var received: File? = null
     private var invitation = ""
@@ -73,6 +88,18 @@ class MainActivity : Activity() {
         tabs.addView(receiveTab, LinearLayout.LayoutParams(0, dp(52), 1f))
         root.addView(tabs)
         controls.addAll(listOf(sendTab, receiveTab))
+        val connectionCard = card()
+        connectionCard.addView(label("Connect your devices", 17, true))
+        connectionNote = label("Same Wi-Fi: connect both devices, then tap Receive on the other device.", 14).apply { setTextColor(muted) }
+        connectionCard.addView(connectionNote)
+        val sameWifi = button("Same Wi-Fi  ·  Refresh") { usbMode = false; loadAddresses(); connectionNote.text = "Same Wi-Fi: connect both devices, then tap Receive on the other device." }
+        connectionCard.addView(sameWifi)
+        hotspotButton = button("No Wi-Fi? Start phone hotspot") { startHotspot() }
+        connectionCard.addView(hotspotButton)
+        val usbCable = button("USB cable  ·  Set up tethering") { openUsbSettings() }
+        connectionCard.addView(usbCable)
+        controls.addAll(listOf(sameWifi, hotspotButton, usbCable))
+        root.addView(connectionCard)
         sendPanel = card()
         fileLabel = label("No file selected", 14)
         sendPanel.addView(fileLabel)
@@ -94,10 +121,13 @@ class MainActivity : Activity() {
         }
         controls.add(inviteInput)
         sendPanel.addView(inviteInput)
+        sendPanel.addView(button("Scan receiver QR") {
+            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Scan the receiver's Pitlane QR").initiateScan()
+        })
         val send = button("Send file  ↗", true) { startSend() }
         controls.add(send); sendPanel.addView(send); root.addView(sendPanel)
         receivePanel = card()
-        receivePanel.addView(label("Connect both devices to the same Wi-Fi, then share your code.", 14).apply { setTextColor(muted) })
         connectionSettings = column().apply { visibility = View.GONE }
         receivePanel.addView(button("Connection settings") {
             connectionSettings.visibility = if (connectionSettings.visibility == View.VISIBLE) View.GONE else View.VISIBLE
@@ -112,6 +142,8 @@ class MainActivity : Activity() {
         invitationBox = column()
         invitationBox.addView(label("Share this invitation only with the sender.", 13))
         invitationText = label("", 12).apply { setTextIsSelectable(true) }
+        invitationQr = ImageView(this).apply { contentDescription = "One-time receive invitation QR" }
+        invitationBox.addView(invitationQr, LinearLayout.LayoutParams(dp(260), dp(260)))
         invitationBox.addView(invitationText)
         invitationBox.addView(button("Copy invitation") {
             (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
@@ -177,14 +209,96 @@ class MainActivity : Activity() {
         if (!send && !busy) loadAddresses()
     }
     private fun loadAddresses() {
-        ips = TransferEngine.addresses()
+        val options = TransferEngine.connections()
+        ips = options.map { it.first }
         addresses.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ips)
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val active = connectivity.activeNetwork?.let { connectivity.getLinkProperties(it) }
             ?.linkAddresses?.mapNotNull(LinkAddress::getAddress)?.mapNotNull { it.hostAddress }
             ?: emptyList()
-        val selected = ips.indexOfFirst { it in active }
+        val selected = if (usbMode) options.indexOfFirst {
+            Regex("^(usb|rndis|ncm|enx)").containsMatchIn(it.second)
+        } else ips.indexOfFirst { it in active }
         if (selected >= 0) addresses.setSelection(selected)
+        if (usbMode && selected < 0 && ips.isNotEmpty()) connectionNote.text = "USB connection not identified yet. Enable tethering, tap Refresh, or choose it in Connection settings."
+        if (ips.isEmpty()) connectionNote.text = "No local connection found. Connect to Wi-Fi, start hotspot, or enable USB tethering."
+    }
+
+    private fun startHotspot() {
+        usbMode = false
+        if (hotspot != null) {
+            hotspot?.close(); hotspot = null
+            hotspotButton.text = "No Wi-Fi? Start phone hotspot"
+            connectionNote.text = "Phone hotspot stopped."
+            loadAddresses()
+            return
+        }
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            val requested = if (Build.VERSION.SDK_INT >= 33) arrayOf(permission)
+                else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            requestPermissions(requested, 3)
+            return
+        }
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        if (!wifi.isWifiEnabled) {
+            connectionNote.text = "Turn on Wi-Fi, return here, then tap Start phone hotspot again."
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            return
+        }
+        connectionNote.text = "Starting a private hotspot…"
+        try {
+            wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
+                override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                    hotspot = reservation
+                    val ssid: String?
+                    val password: String?
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        ssid = reservation.softApConfiguration.ssid
+                        password = reservation.softApConfiguration.passphrase
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val legacy = reservation.wifiConfiguration
+                        ssid = legacy?.SSID?.trim('"')
+                        password = legacy?.preSharedKey?.trim('"')
+                    }
+                    hotspotButton.text = "Stop phone hotspot"
+                    connectionNote.text = "On the laptop, join Wi-Fi ${ssid ?: "shown in Android Wi-Fi settings"} with password ${password ?: "shown in Android Wi-Fi settings"}. No internet needed. Then refresh and share the receive code."
+                    loadAddresses()
+                }
+                override fun onStopped() {
+                    hotspot = null; hotspotButton.text = "No Wi-Fi? Start phone hotspot"
+                    connectionNote.text = "Hotspot stopped."
+                    loadAddresses()
+                }
+                override fun onFailed(reason: Int) {
+                    hotspot = null
+                    connectionNote.text = "Could not start hotspot (code $reason). Check Wi-Fi and location settings, or use your phone's hotspot settings."
+                }
+            }, android.os.Handler(mainLooper))
+        } catch (error: Exception) {
+            connectionNote.text = "Could not start hotspot: ${error.message ?: "Check Wi-Fi settings"}"
+        }
+    }
+
+    private fun openUsbSettings() {
+        usbMode = true
+        connectionNote.text = "Connect the cable, turn on USB tethering in Android settings, then return and tap Refresh. The file travels over the cable."
+        try { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
+        catch (_: Exception) { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 3) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startHotspot()
+            else connectionNote.text = "Hotspot permission was declined. You can still use Wi-Fi or USB tethering."
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::addresses.isInitialized && !busy) loadAddresses()
     }
     private fun setBusy(value: Boolean) {
         busy = value
@@ -198,6 +312,14 @@ class MainActivity : Activity() {
         val units = listOf(1e12 to "TB", 1e9 to "GB", 1e6 to "MB", 1e3 to "KB")
         for ((factor, unit) in units) if (value >= factor) return String.format(Locale.US, "%.1f %s", value / factor, unit)
         return "$value B"
+    }
+    private fun showQr(code: String) {
+        val matrix: BitMatrix = MultiFormatWriter().encode(code, BarcodeFormat.QR_CODE, 512, 512)
+        val bitmap = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+        }
+        invitationQr.setImageBitmap(bitmap)
     }
     private fun begin(): Pair<Int, TransferEngine> {
         val id = ++generation
@@ -281,7 +403,7 @@ class MainActivity : Activity() {
             try {
                 val file = transfer.receive(File(filesDir, "received"), address) { code ->
                     runOnUiThread { if (id == generation) {
-                        invitation = code; invitationText.text = code; invitationBox.visibility = View.VISIBLE
+                        invitation = code; invitationText.text = code; showQr(code); invitationBox.visibility = View.VISIBLE
                     } }
                 }
                 runOnUiThread { if (id == generation) progress.progress = 1000 }
@@ -298,6 +420,15 @@ class MainActivity : Activity() {
     @Deprecated("Activity result API used without AndroidX")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        val scanResult = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (scanResult != null) {
+            val code = scanResult.contents
+            if (code != null && Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)) {
+                inviteInput.setText(code); showMode(true)
+                status.text = "QR connected. Choose a file and tap Send."
+            } else if (code != null) status.text = "That is not a Pitlane receive QR."
+            return
+        }
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
         if (requestCode == 1 && !busy) {
@@ -328,7 +459,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onDestroy() {
-        generation++; engine?.cancel(); worker.shutdownNow()
+        generation++; engine?.cancel(); worker.shutdownNow(); hotspot?.close(); hotspot = null
         super.onDestroy()
     }
 }

@@ -3,10 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
     <title>Pitlane · Local file transfer</title>
     <link rel="stylesheet" href="./styles.css">
     <script src="./gauge.js" defer></script>
+    <script src="./node_modules/jsqr/dist/jsQR.js" defer></script>
     <script src="./renderer.js" defer></script>
   </head>
   <body>
@@ -29,6 +30,17 @@
 
       <div class="workspace">
         <section class="card operations" aria-label="Transfer controls">
+          <div class="connection-setup">
+            <h2>Connect devices</h2>
+            <div class="connection-choices" aria-label="Connection method">
+              <button class="connection-choice is-selected" id="same-wifi" type="button">Same Wi-Fi</button>
+              <button class="connection-choice" id="phone-hotspot" type="button">Phone hotspot</button>
+              <button class="connection-choice" id="usb-cable" type="button">USB cable</button>
+            </div>
+            <p class="connection-help" id="connection-help">Connect both devices to the same Wi-Fi, then share your code.</p>
+            <button class="button button-secondary" type="button" id="open-wifi-settings" hidden>Open Wi-Fi settings</button>
+            <button class="button button-secondary" type="button" id="refresh-connections">Refresh connections</button>
+          </div>
           <div class="tablist" role="tablist" aria-label="Transfer direction">
             <button class="tab" type="button" role="tab" id="send-tab" aria-selected="true" aria-controls="send-panel">
               <span class="tab-arrow" aria-hidden="true">↗</span> Send
@@ -53,6 +65,11 @@
               <span>Paste receiver's code</span>
               <textarea id="invite-input" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Ask the other person to tap Receive and copy their code"></textarea>
             </label>
+            <button class="button button-secondary" type="button" id="scan-qr">Scan receiver QR with camera</button>
+            <div class="camera-box" id="camera-box" hidden>
+              <video id="camera-video" autoplay playsinline muted aria-label="QR scanner camera"></video>
+              <button class="button button-secondary" type="button" id="stop-camera">Close camera</button>
+            </div>
             <button class="button button-primary" type="button" id="send-button" disabled>
               Send file <span aria-hidden="true">↗</span>
             </button>
@@ -66,7 +83,6 @@
                 <button class="button button-secondary" type="button" id="choose-folder">Choose folder</button>
               </div>
             </div>
-            <p class="connection-help">Connect both devices to the same Wi-Fi or Ethernet, then share your code.</p>
             <details class="field connection-settings">
               <summary>Connection settings</summary>
               <label for="address-select">Network interface</label>
@@ -80,6 +96,7 @@
             </button>
             <div class="invitation-box field" id="invitation-box" hidden>
               <label for="invitation-code">One-time invitation</label>
+              <img id="invitation-qr" class="invitation-qr" alt="Scan this one-time invitation with Pitlane on the sending device">
               <div class="invitation-row">
                 <textarea id="invitation-code" rows="2" spellcheck="false" readonly></textarea>
                 <button class="button button-secondary" type="button" id="copy-code">Copy</button>

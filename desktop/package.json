@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@fontsource/barlow": "5.3.1",
-    "@fontsource/barlow-condensed": "5.3.1"
+    "@fontsource/barlow-condensed": "5.3.1",
+    "jsqr": "1.4.0",
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
     "electron": "45.8.1",
@@ -35,7 +37,9 @@
       "styles.css",
       "gauge.js",
       "renderer.js",
-      "node_modules/@fontsource/**"
+      "node_modules/@fontsource/**",
+      "node_modules/jsqr/**",
+      "node_modules/qrcode/**"
     ],
     "mac": {
       "category": "public.app-category.utilities",

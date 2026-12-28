@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('pitlane', {
   setup: () => ipcRenderer.invoke('pitlane:setup'),
+  refreshAddresses: () => ipcRenderer.invoke('pitlane:refresh-addresses'),
+  cameraPermission: (allowed) => ipcRenderer.invoke('pitlane:camera-permission', allowed),
+  openWifiSettings: () => ipcRenderer.invoke('pitlane:open-wifi-settings'),
   pickFile: () => ipcRenderer.invoke('pitlane:pick-file'),
   dropFile: (file) => ipcRenderer.invoke('pitlane:drop-file', webUtils.getPathForFile(file)),
   pickFolder: () => ipcRenderer.invoke('pitlane:pick-folder'),

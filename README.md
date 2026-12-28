@@ -1,7 +1,7 @@
 # Pitlane · DropBox file transfer
 
 Pitlane is the racing-inspired desktop interface for the DropBox transfer
-engine. Select a file, paste the receiving device's invitation, and send.
+engine. Select a file, scan the receiver's QR or paste its invitation, and send.
 The live dashboard shows measured MB/s, peak speed, bytes and progress.
 
 ## Download the desktop app
@@ -22,12 +22,25 @@ Keep the whole app folder together. These test builds have no commercial
 code-signing certificate or macOS notarization. Your OS may require you to
 approve opening the downloaded app. Mobile apps are a later milestone.
 
-Connect both computers to the same Wi-Fi or Ethernet network. On the
-receiver, choose **Receive**, the save folder and the local network address.
-Choose **Start receiver**, then **Copy** to share its invitation privately.
-On the sender, choose **Send**, pick or drop one file, paste the invitation,
-and choose **Send file**. **Cancel transfer** stops the operation and retains
+Connect both devices to the same Wi-Fi, the Android phone's local hotspot, or
+an Android USB tethering connection. Internet service is not needed. On the
+receiver, choose **Receive** and **Create receive code**. The sender can scan
+the QR with the Pitlane camera button or paste the invitation, choose a file,
+and tap **Send file**. The QR is a one-time bearer secret: show it only to the
+intended sender. **Cancel transfer** stops the operation and retains
 received progress for a retry.
+
+For a hotspot connection, tap **Start phone hotspot** in the Android app,
+allow the requested permission, then connect the computer to the Wi-Fi name
+and password shown by Android. The app cannot silently turn Wi-Fi on; if it is
+off, the app opens Android Wi-Fi settings for you. For a cable connection,
+connect Android to the computer by USB, tap **USB cable · Set up tethering**,
+enable USB tethering in Android settings, then tap **Refresh connections** on
+the computer. This uses an IP connection over the USB cable, not USB file
+storage. Depending on the computer's adapter name, choose its USB connection
+under **Connection settings** if automatic selection misses it. Some phones or
+computers do not support USB tethering. Hotspot and USB are local connections;
+the same encrypted transfer protocol and QR pairing apply to all three modes.
 
 For a two-window test on one computer, select the `127.0.0.1` address in
 the receiving window. For two computers, select the receiving computer's
@@ -57,10 +70,10 @@ extract the ZIP, and open `Pitlane-Android-test.apk` on your phone.
 Android may ask you to allow installation from the browser or file manager
 you use. The APK is signed with a debug key for testing.
 
-Connect the phone and desktop to the same Wi-Fi. To send from Android, choose
-**Send**, select a file, and paste the desktop receiver's invitation. To send
-to Android, choose **Receive**, select the phone's Wi-Fi address, and copy its
-invitation into desktop Pitlane. Received files stay in the app until you choose
+Connect the phone and desktop with one of the methods above. To send from
+Android, choose **Send**, select a file, and scan the desktop receiver's QR or
+paste its invitation. To send to Android, choose **Receive** and scan its QR
+with desktop Pitlane or copy its invitation. Received files stay in the app until you choose
 **Save received file…** to export them to Files or Downloads.
 
 Keep the app open during transfers. Selected source files are temporarily copied

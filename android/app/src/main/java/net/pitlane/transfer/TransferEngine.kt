@@ -339,7 +339,7 @@ class TransferEngine(
         private const val BUFFER_SIZE = 256 * 1024
         private const val RECEIVE_LOCK = ".pitlane-receive.lock"
 
-        fun addresses(): List<String> {
+        fun connections(): List<Pair<String, String>> {
             val result = mutableListOf<Pair<String, String>>()
             for (network in Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!network.isUp || network.isLoopback) continue
@@ -355,8 +355,9 @@ class TransferEngine(
             }
             return result.sortedWith(compareBy<Pair<String, String>> {
                 if (it.second.startsWith("wlan") || it.second.startsWith("eth")) 0 else 1
-            }.thenBy { it.first }).map { it.first }.distinct()
+            }.thenBy { it.first }).distinctBy { it.first }
         }
+        fun addresses(): List<String> = connections().map { it.first }
 
         private fun validateName(name: String) {
             require(name.isNotEmpty() && name.toByteArray(Charsets.UTF_8).size <= 240

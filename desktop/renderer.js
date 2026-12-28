@@ -7,7 +7,9 @@
     'file-name', 'file-detail', 'invite-input', 'send-button', 'choose-folder', 'folder-name',
     'address-select', 'receive-button', 'invitation-box', 'invitation-code', 'copy-code',
     'cancel-button', 'status-text', 'status-badge', 'speed-value', 'peak-value', 'bytes-value',
-    'progress-bar', 'progress-label', 'activity-list',
+    'progress-bar', 'progress-label', 'activity-list', 'scan-qr', 'camera-box',
+    'camera-video', 'stop-camera', 'invitation-qr', 'same-wifi', 'phone-hotspot',
+    'usb-cable', 'connection-help', 'refresh-connections', 'open-wifi-settings',
   ].map((id) => [id, byId(id)]));
   const bridge = window.pitlane;
   let direction = 'send';
@@ -18,6 +20,10 @@
   let peak = 0;
   let hasRate = false;
   let copyTimer;
+  let connectionMode = 'same-wifi';
+  let availableAddresses = [];
+  let cameraStream;
+  let cameraFrame;
 
   function formatBytes(bytes) {
     if (bytes < 1000) return `${bytes} B`;
@@ -70,6 +76,10 @@
     ui['invite-input'].disabled = busy || !bridge;
     ui['send-button'].disabled = busy || !selectedFile || !ui['invite-input'].value.trim();
     ui['choose-folder'].disabled = busy || !bridge;
+    for (const mode of ['same-wifi', 'phone-hotspot', 'usb-cable']) ui[mode].disabled = busy || !bridge;
+    ui['refresh-connections'].disabled = busy || !bridge;
+    ui['open-wifi-settings'].disabled = busy || !bridge;
+    ui['scan-qr'].disabled = busy || !bridge;
     ui['address-select'].disabled = busy || !ui['address-select'].value;
     ui['receive-button'].disabled = busy || !ui['address-select'].value;
     ui['cancel-button'].hidden = !busy;
@@ -146,6 +156,7 @@
     renderSpeed(0);
     ui['invitation-box'].hidden = true;
     ui['invitation-code'].value = '';
+    ui['invitation-qr'].removeAttribute('src');
     refreshControls();
   }
 
@@ -166,6 +177,7 @@
       status('waiting', phases[event.phase]);
     } else if (event.type === 'invitation') {
       ui['invitation-code'].value = event.value;
+      if (event.qr) ui['invitation-qr'].src = event.qr;
       ui['invitation-box'].hidden = false;
       status('waiting', 'Share the invite with the sender.');
     } else if (event.type === 'progress') {
@@ -180,6 +192,7 @@
 
   async function start(mode) {
     if (transfer || !bridge) return;
+    closeCamera();
     const current = { mode };
     transfer = current;
     resetTelemetry();
@@ -234,6 +247,46 @@
 
   bridge.onEvent(onEvent);
   ui['choose-file'].addEventListener('click', () => selectFile(bridge.pickFile));
+  function closeCamera() {
+    cancelAnimationFrame(cameraFrame);
+    cameraStream?.getTracks().forEach((track) => track.stop());
+    cameraStream = null;
+    ui['camera-box'].hidden = true;
+    bridge.cameraPermission(false).catch(() => {});
+  }
+  ui['stop-camera'].addEventListener('click', closeCamera);
+  ui['scan-qr'].addEventListener('click', async () => {
+    try {
+      await bridge.cameraPermission(true);
+      cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      ui['camera-video'].srcObject = cameraStream;
+      ui['camera-box'].hidden = false;
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      const read = () => {
+        if (!cameraStream) return;
+        const video = ui['camera-video'];
+        if (video.readyState >= 2 && video.videoWidth) {
+          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+          context.drawImage(video, 0, 0);
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+          const result = window.jsQR(pixels.data, pixels.width, pixels.height);
+          if (result?.data && /^dropbox-v1:\/\/[^\s/]{1,96}\/[\da-f]{64}\/[\da-f]{64}$/i.test(result.data)) {
+            ui['invite-input'].value = result.data;
+            refreshControls();
+            closeCamera();
+            status('idle', 'QR connected. Choose a file and send.');
+            return;
+          }
+        }
+        cameraFrame = requestAnimationFrame(read);
+      };
+      cameraFrame = requestAnimationFrame(read);
+    } catch (error) {
+      closeCamera();
+      status('error', `Could not use camera: ${message(error)}`);
+    }
+  });
   ui['invite-input'].addEventListener('input', refreshControls);
   ui['send-button'].addEventListener('click', () => start('send'));
   ui['receive-button'].addEventListener('click', () => start('receive'));
@@ -291,8 +344,10 @@
       status('error', 'Choose one file to send.');
     }
   });
-  bridge.setup().then(({ folder, addresses }) => {
-    ui['folder-name'].textContent = folder;
+  function showAddresses(addresses) {
+    availableAddresses = addresses;
+    const previous = ui['address-select'].value;
+    ui['address-select'].replaceChildren(new Option('Select a local address', '', true, true));
     for (const option of addresses) {
       const loopback = option.address.startsWith('127.') || option.address === '::1';
       ui['address-select'].add(new Option(
@@ -300,11 +355,45 @@
         option.listen,
       ));
     }
-    const ranked = [...addresses].sort((a, b) => scoreConnection(b) - scoreConnection(a));
-    const lan = ranked.find((option) => scoreConnection(option) > 0);
-    ui['address-select'].value = lan?.listen || '';
-    if (!lan) status('error', 'Connect to Wi-Fi or Ethernet, or choose an address in Connection settings.');
+    const ranked = [...addresses].sort((a, b) => modeScore(b) - modeScore(a));
+    const lan = ranked.find((option) => modeScore(option) > 0);
+    ui['address-select'].value = addresses.some((option) => option.listen === previous && connectionMode === 'same-wifi')
+      ? previous : lan?.listen || '';
+    if (!lan) status('error', 'Connect the devices, then tap Refresh connections.');
     refreshControls();
+  }
+  function modeScore(option) {
+    const name = option.interface.toLowerCase();
+    const base = scoreConnection(option);
+    if (base <= 0) return base;
+    const usb = /usb|rndis|ncm|enx|^enp[^ ]*u\d|ethernet gadget/.test(name);
+    if (connectionMode === 'usb-cable') return usb ? base + 100 : 0;
+    if (connectionMode === 'phone-hotspot') return /^(wl|wifi|wi-fi|wlan|en)/.test(name) ? base + 20 : base;
+    return base;
+  }
+  const tips = {
+    'same-wifi': 'Connect both devices to the same Wi-Fi, then share your code.',
+    'phone-hotspot': 'On Android, tap Start phone hotspot. Join its Wi-Fi on this computer, then Refresh connections. Internet is not needed.',
+    'usb-cable': 'Connect the Android USB cable and enable USB tethering on the phone. Then Refresh connections. The transfer uses the cable.',
+  };
+  for (const mode of Object.keys(tips)) {
+    ui[mode].addEventListener('click', () => {
+      connectionMode = mode;
+      for (const choice of Object.keys(tips)) ui[choice].classList.toggle('is-selected', choice === mode);
+      ui['connection-help'].textContent = tips[mode];
+      ui['open-wifi-settings'].hidden = mode !== 'phone-hotspot';
+      showAddresses(availableAddresses);
+    });
+  }
+  ui['refresh-connections'].addEventListener('click', () => {
+    bridge.refreshAddresses().then(showAddresses).catch((error) => status('error', message(error)));
+  });
+  ui['open-wifi-settings'].addEventListener('click', () => {
+    bridge.openWifiSettings().catch((error) => status('error', message(error)));
+  });
+  bridge.setup().then(({ folder, addresses }) => {
+    ui['folder-name'].textContent = folder;
+    showAddresses(addresses);
   }).catch((error) => status('error', message(error)));
 
   function scoreConnection(option) {

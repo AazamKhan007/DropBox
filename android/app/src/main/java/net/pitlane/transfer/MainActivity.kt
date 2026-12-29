@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var connectionNote: TextView
     private lateinit var hotspotButton: Button
     private var hotspot: WifiManager.LocalOnlyHotspotReservation? = null
+    private var hotspotStarting = false
     private lateinit var cancel: Button
     private lateinit var save: Button
     private lateinit var progress: ProgressBar
@@ -221,10 +222,10 @@ class MainActivity : Activity() {
         } else ips.indexOfFirst { it in active }
         if (selected >= 0) addresses.setSelection(selected)
         if (usbMode && selected < 0 && ips.isNotEmpty()) connectionNote.text = "USB connection not identified yet. Enable tethering, tap Refresh, or choose it in Connection settings."
-        if (ips.isEmpty()) connectionNote.text = "No local connection found. Connect to Wi-Fi, start hotspot, or enable USB tethering."
     }
 
     private fun startHotspot() {
+        if (hotspotStarting) return
         usbMode = false
         if (hotspot != null) {
             hotspot?.close(); hotspot = null
@@ -247,9 +248,11 @@ class MainActivity : Activity() {
             return
         }
         connectionNote.text = "Starting a private hotspot…"
+        hotspotStarting = true
         try {
             wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                    hotspotStarting = false
                     hotspot = reservation
                     val ssid: String?
                     val password: String?
@@ -267,16 +270,19 @@ class MainActivity : Activity() {
                     loadAddresses()
                 }
                 override fun onStopped() {
+                    hotspotStarting = false
                     hotspot = null; hotspotButton.text = "No Wi-Fi? Start phone hotspot"
                     connectionNote.text = "Hotspot stopped."
                     loadAddresses()
                 }
                 override fun onFailed(reason: Int) {
+                    hotspotStarting = false
                     hotspot = null
                     connectionNote.text = "Could not start hotspot (code $reason). Check Wi-Fi and location settings, or use your phone's hotspot settings."
                 }
             }, android.os.Handler(mainLooper))
         } catch (error: Exception) {
+            hotspotStarting = false
             connectionNote.text = "Could not start hotspot: ${error.message ?: "Check Wi-Fi settings"}"
         }
     }

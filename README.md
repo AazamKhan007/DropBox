@@ -20,7 +20,7 @@ artifact for your computer. Sign in to GitHub if necessary.
 Extract the downloaded artifact, then extract the ZIP or TAR.GZ inside it.
 Keep the whole app folder together. These test builds have no commercial
 code-signing certificate or macOS notarization. Your OS may require you to
-approve opening the downloaded app. Mobile apps are a later milestone.
+approve opening the downloaded app.
 
 Connect both devices to the same Wi-Fi, the Android phone's local hotspot, or
 an Android USB tethering connection. Internet service is not needed. On the
@@ -30,17 +30,59 @@ and tap **Send file**. The QR is a one-time bearer secret: show it only to the
 intended sender. **Cancel transfer** stops the operation and retains
 received progress for a retry.
 
-For a hotspot connection, tap **Start phone hotspot** in the Android app,
-allow the requested permission, then connect the computer to the Wi-Fi name
-and password shown by Android. The app cannot silently turn Wi-Fi on; if it is
-off, the app opens Android Wi-Fi settings for you. For a cable connection,
+Tap **Find nearby Pitlane devices** on either device to check whether another
+Pitlane app is reachable. Discovery uses local UDP broadcast and announces only
+device type, never the invitation secret. Some guest networks and firewalls
+block broadcasts; if discovery finds nothing, QR pairing can still work. A
+found device is not authenticated until the one-time QR invitation is scanned.
+
+For a hotspot connection, tap **Start phone hotspot** in the Android app and
+allow the requested permission. On the computer choose **Phone hotspot**, enter
+the Wi-Fi name and password shown on Android, then tap **Join phone hotspot**.
+Pitlane asks Linux NetworkManager, macOS networksetup, or Windows netsh to join.
+The computer may require a network permission prompt. If automatic join fails,
+use **Open Wi-Fi settings** to connect manually with those credentials, then
+tap **Refresh connections**. The Android app cannot silently turn Wi-Fi on;
+if it is off, the app opens Android Wi-Fi settings for you. The local-only
+hotspot may show “No internet” on the computer; stay connected to it. For a cable connection,
 connect Android to the computer by USB, tap **USB cable · Set up tethering**,
 enable USB tethering in Android settings, then tap **Refresh connections** on
-the computer. This uses an IP connection over the USB cable, not USB file
-storage. Depending on the computer's adapter name, choose its USB connection
-under **Connection settings** if automatic selection misses it. Some phones or
-computers do not support USB tethering. Hotspot and USB are local connections;
+the computer and return to Pitlane on Android. The computer will not select a
+Wi-Fi adapter in USB mode. This uses an IP connection over the USB cable, not
+USB file storage. Depending on the computer's adapter name, choose its USB
+connection under **Connection settings** if automatic selection misses it. Some
+phones or computers do not support USB tethering. Hotspot and USB are local connections;
 the same encrypted transfer protocol and QR pairing apply to all three modes.
+
+### Phone and computer acceptance check
+
+Use the APK and desktop build from successful CI runs for the **same commit**. Keep
+Pitlane open on both devices. Use a small file first, then a larger file and
+compare its SHA-256 on both devices after saving the Android receive result.
+
+1. **Same Wi-Fi, both directions:** Put phone and computer on the same normal
+   Wi-Fi. Tap **Find nearby Pitlane devices** on both. On the phone tap
+   **Receive**, scan its QR with desktop Pitlane, and send computer → phone.
+   Save the received file. Then create a desktop receive QR, scan it on the
+   phone, and send phone → computer.
+2. **Phone hotspot, both directions:** Disconnect the computer from the normal
+   Wi-Fi. Start the hotspot in Android Pitlane, enter its shown credentials on
+   the desktop, and tap **Join phone hotspot**. Approve any OS prompt; use Wi-Fi
+   settings if automatic join is refused. Stay on the hotspot despite any
+   “No internet” warning. Refresh connections on both apps, check discovery,
+   and repeat both transfer directions using fresh QR codes.
+3. **USB tethering, both directions:** Stop the hotspot, connect a data-capable
+   USB cable, and enable **USB tethering** in Android settings. Select **USB
+   cable** on desktop and refresh connections on both apps. The receive side
+   should use the USB adapter shown in **Connection settings**. Repeat both
+   directions with fresh QR codes. Unplug and reconnect the cable, refresh,
+   and check that the USB adapter returns before starting a new receive code.
+
+If discovery is empty, scan the QR anyway. If a transfer cannot connect, check
+that the receiver is on the selected adapter, the two devices can reach each
+other, and the computer firewall allows Pitlane on this private network.
+Addresses appear only under **Connection settings** and inside the optional
+advanced invitation code view.
 
 For a two-window test on one computer, select the `127.0.0.1` address in
 the receiving window. For two computers, select the receiving computer's
@@ -201,7 +243,7 @@ sure traffic uses the cable.
   verifies the complete file, then publishes it without replacing an existing
   destination. The chosen filesystem must support hard links, such as NTFS,
   APFS, or ext4. FAT and exFAT destinations are currently unsupported.
-- The CLI targets Linux, Windows, and macOS. Flutter clients, phone integrations,
-  QR pairing, and internet relay are later milestones.
+- The CLI targets Linux, Windows, and macOS. The Android app and QR pairing are
+  available as test builds. Internet relay is not implemented.
 
 Run the local CLI and transfer checks with `cargo test --locked`.

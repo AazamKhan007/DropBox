@@ -144,6 +144,8 @@ button:focus-visible, select:focus-visible, textarea:focus-visible {
 .operations { padding: 18px; }
 .connection-setup { display: grid; gap: 9px; margin-bottom: 17px; }
 .connection-setup h2 { margin: 0 0 3px; font: 700 22px/1 var(--font-display); }
+.hotspot-join { display: grid; gap: 7px; }
+.hotspot-join input { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--recess); color: var(--text); font: inherit; }
 .tablist {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

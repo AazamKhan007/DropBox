@@ -38,8 +38,17 @@
               <button class="connection-choice" id="usb-cable" type="button">USB cable</button>
             </div>
             <p class="connection-help" id="connection-help">Connect both devices to the same Wi-Fi, then share your code.</p>
+            <div class="hotspot-join" id="hotspot-join" hidden>
+              <label for="hotspot-ssid">Phone hotspot Wi-Fi name</label>
+              <input id="hotspot-ssid" type="text" autocomplete="off" maxlength="32" spellcheck="false">
+              <label for="hotspot-password">Phone hotspot password</label>
+              <input id="hotspot-password" type="password" autocomplete="off" maxlength="63">
+              <button class="button button-secondary" type="button" id="join-hotspot">Join phone hotspot</button>
+            </div>
             <button class="button button-secondary" type="button" id="open-wifi-settings" hidden>Open Wi-Fi settings</button>
             <button class="button button-secondary" type="button" id="refresh-connections">Refresh connections</button>
+            <button class="button button-secondary" type="button" id="find-devices">Find nearby Pitlane devices</button>
+            <p class="connection-help" id="nearby-devices" role="status">Nearby devices have not been checked.</p>
           </div>
           <div class="tablist" role="tablist" aria-label="Transfer direction">
             <button class="tab" type="button" role="tab" id="send-tab" aria-selected="true" aria-controls="send-panel">
@@ -98,9 +107,12 @@
               <label for="invitation-code">One-time invitation</label>
               <img id="invitation-qr" class="invitation-qr" alt="Scan this one-time invitation with Pitlane on the sending device">
               <div class="invitation-row">
-                <textarea id="invitation-code" rows="2" spellcheck="false" readonly></textarea>
                 <button class="button button-secondary" type="button" id="copy-code">Copy</button>
               </div>
+              <details class="field connection-settings">
+                <summary>Show code (advanced)</summary>
+                <textarea id="invitation-code" rows="2" spellcheck="false" readonly></textarea>
+              </details>
               <span class="field-hint">Share it only with the sender.</span>
             </div>
           </div>

@@ -10,6 +10,8 @@
     'progress-bar', 'progress-label', 'activity-list', 'scan-qr', 'camera-box',
     'camera-video', 'stop-camera', 'invitation-qr', 'same-wifi', 'phone-hotspot',
     'usb-cable', 'connection-help', 'refresh-connections', 'open-wifi-settings',
+    'hotspot-join', 'hotspot-ssid', 'hotspot-password', 'join-hotspot',
+    'find-devices', 'nearby-devices',
   ].map((id) => [id, byId(id)]));
   const bridge = window.pitlane;
   let direction = 'send';
@@ -79,6 +81,8 @@
     for (const mode of ['same-wifi', 'phone-hotspot', 'usb-cable']) ui[mode].disabled = busy || !bridge;
     ui['refresh-connections'].disabled = busy || !bridge;
     ui['open-wifi-settings'].disabled = busy || !bridge;
+    ui['join-hotspot'].disabled = busy || !bridge;
+    ui['find-devices'].disabled = busy || !bridge;
     ui['scan-qr'].disabled = busy || !bridge;
     ui['address-select'].disabled = busy || !ui['address-select'].value;
     ui['receive-button'].disabled = busy || !ui['address-select'].value;
@@ -359,7 +363,9 @@
     const lan = ranked.find((option) => modeScore(option) > 0);
     ui['address-select'].value = addresses.some((option) => option.listen === previous && connectionMode === 'same-wifi')
       ? previous : lan?.listen || '';
-    if (!lan) status('error', 'Connect the devices, then tap Refresh connections.');
+    if (!lan) status('error', connectionMode === 'usb-cable'
+      ? 'No USB tethering adapter found. Enable USB tethering, then refresh.'
+      : 'Connect the devices, then tap Refresh connections.');
     refreshControls();
   }
   function modeScore(option) {
@@ -373,7 +379,7 @@
   }
   const tips = {
     'same-wifi': 'Connect both devices to the same Wi-Fi, then share your code.',
-    'phone-hotspot': 'On Android, tap Start phone hotspot. Join its Wi-Fi on this computer, then Refresh connections. Internet is not needed.',
+    'phone-hotspot': 'Start the hotspot on Android, enter its Wi-Fi name and password below, then tap Join. Your computer may ask to approve the connection. Internet is not needed.',
     'usb-cable': 'Connect the Android USB cable and enable USB tethering on the phone. Then Refresh connections. The transfer uses the cable.',
   };
   for (const mode of Object.keys(tips)) {
@@ -382,14 +388,36 @@
       for (const choice of Object.keys(tips)) ui[choice].classList.toggle('is-selected', choice === mode);
       ui['connection-help'].textContent = tips[mode];
       ui['open-wifi-settings'].hidden = mode !== 'phone-hotspot';
+      ui['hotspot-join'].hidden = mode !== 'phone-hotspot';
       showAddresses(availableAddresses);
     });
   }
   ui['refresh-connections'].addEventListener('click', () => {
     bridge.refreshAddresses().then(showAddresses).catch((error) => status('error', message(error)));
   });
+  ui['find-devices'].addEventListener('click', async () => {
+    ui['nearby-devices'].textContent = 'Looking for Pitlane devices…';
+    try {
+      const peers = await bridge.discover();
+      ui['nearby-devices'].textContent = peers.length
+        ? `Nearby: ${peers.join(', ')}. Pair by scanning the receiver QR.`
+        : 'No Pitlane device found. Check the connection or pair by QR.';
+    } catch { ui['nearby-devices'].textContent = 'Discovery unavailable. Pair by QR.'; }
+  });
   ui['open-wifi-settings'].addEventListener('click', () => {
     bridge.openWifiSettings().catch((error) => status('error', message(error)));
+  });
+  ui['join-hotspot'].addEventListener('click', async () => {
+    ui['join-hotspot'].disabled = true;
+    status('waiting', 'Joining phone hotspot… Confirm the connection if your computer asks.');
+    try {
+      const addresses = await bridge.joinHotspot(ui['hotspot-ssid'].value, ui['hotspot-password'].value);
+      ui['hotspot-password'].value = '';
+      showAddresses(addresses);
+      status('idle', 'Hotspot join requested. If the connection is ready, create or scan a receive code.');
+    } catch (error) {
+      status('error', message(error));
+    } finally { refreshControls(); }
   });
   bridge.setup().then(({ folder, addresses }) => {
     ui['folder-name'].textContent = folder;

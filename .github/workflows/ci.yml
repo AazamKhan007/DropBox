@@ -120,6 +120,8 @@ jobs:
             'styles.css',
             'gauge.js',
             'renderer.js',
+            'wifi-join.js',
+            'discovery.js',
             'node_modules/jsqr/dist/jsQR.js',
             'node_modules/qrcode/lib/index.js',
             'node_modules/dijkstrajs/dijkstra.js',

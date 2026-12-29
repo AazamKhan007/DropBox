@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check preload.js && node --check gauge.js && node --check renderer.js",
+    "check": "node --check main.js && node --check preload.js && node --check gauge.js && node --check renderer.js && node --check wifi-join.js && node --check discovery.js && node --test wifi-join.test.cjs",
     "package:dir": "electron-builder --dir",
     "smoke": "node smoke.cjs"
   },
@@ -37,6 +37,8 @@
       "styles.css",
       "gauge.js",
       "renderer.js",
+      "wifi-join.js",
+      "discovery.js",
       "node_modules/@fontsource/**",
       "node_modules/jsqr/**",
       "node_modules/qrcode/**"

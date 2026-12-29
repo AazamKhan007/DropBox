@@ -54,6 +54,11 @@ class MainActivity : Activity() {
     private lateinit var hotspotButton: Button
     private var hotspot: WifiManager.LocalOnlyHotspotReservation? = null
     private var hotspotStarting = false
+    private var discovery: PeerDiscovery? = null
+    private var discoveryLock: WifiManager.MulticastLock? = null
+    private lateinit var nearbyNote: TextView
+    private var hotspotBaseline = emptySet<String>()
+    private var usbBaseline = emptySet<String>()
     private lateinit var cancel: Button
     private lateinit var save: Button
     private lateinit var progress: ProgressBar
@@ -100,6 +105,15 @@ class MainActivity : Activity() {
         val usbCable = button("USB cable  ·  Set up tethering") { openUsbSettings() }
         connectionCard.addView(usbCable)
         controls.addAll(listOf(sameWifi, hotspotButton, usbCable))
+        nearbyNote = label("Nearby devices have not been checked.", 14).apply { setTextColor(muted) }
+        connectionCard.addView(button("Find nearby Pitlane devices") {
+            nearbyNote.text = "Looking for Pitlane devices…"
+            discovery?.find { peers -> runOnUiThread {
+                nearbyNote.text = if (peers.isEmpty()) "No Pitlane device found. Check the connection or pair by QR."
+                    else "Nearby: ${peers.joinToString()}. Pair by scanning the receiver QR."
+            } } ?: run { nearbyNote.text = "Discovery unavailable. Pair by QR." }
+        })
+        connectionCard.addView(nearbyNote)
         root.addView(connectionCard)
         sendPanel = card()
         fileLabel = label("No file selected", 14)
@@ -142,9 +156,12 @@ class MainActivity : Activity() {
         controls.add(receive); receivePanel.addView(receive)
         invitationBox = column()
         invitationBox.addView(label("Share this invitation only with the sender.", 13))
-        invitationText = label("", 12).apply { setTextIsSelectable(true) }
+        invitationText = label("", 12).apply { setTextIsSelectable(true); visibility = View.GONE }
         invitationQr = ImageView(this).apply { contentDescription = "One-time receive invitation QR" }
         invitationBox.addView(invitationQr, LinearLayout.LayoutParams(dp(260), dp(260)))
+        invitationBox.addView(button("Show code (advanced)") {
+            invitationText.visibility = if (invitationText.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        })
         invitationBox.addView(invitationText)
         invitationBox.addView(button("Copy invitation") {
             (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
@@ -183,6 +200,13 @@ class MainActivity : Activity() {
         setContentView(scroll)
         showMode(true)
         loadAddresses()
+        try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            discoveryLock = wifi.createMulticastLock("pitlane-discovery").apply {
+                setReferenceCounted(false); acquire()
+            }
+            discovery = PeerDiscovery()
+        } catch (_: Exception) { nearbyNote.text = "Discovery unavailable. Pair by QR." }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -218,8 +242,9 @@ class MainActivity : Activity() {
             ?.linkAddresses?.mapNotNull(LinkAddress::getAddress)?.mapNotNull { it.hostAddress }
             ?: emptyList()
         val selected = if (usbMode) options.indexOfFirst {
-            Regex("^(usb|rndis|ncm|enx)").containsMatchIn(it.second)
-        } else ips.indexOfFirst { it in active }
+            Regex("^(usb|rndis|ncm|enx)").containsMatchIn(it.second) || it.first !in usbBaseline
+        } else if (hotspot != null) options.indexOfFirst { it.first !in hotspotBaseline }
+        else ips.indexOfFirst { it in active }
         if (selected >= 0) addresses.setSelection(selected)
         if (usbMode && selected < 0 && ips.isNotEmpty()) connectionNote.text = "USB connection not identified yet. Enable tethering, tap Refresh, or choose it in Connection settings."
     }
@@ -248,6 +273,7 @@ class MainActivity : Activity() {
             return
         }
         connectionNote.text = "Starting a private hotspot…"
+        hotspotBaseline = TransferEngine.connections().map { it.first }.toSet()
         hotspotStarting = true
         try {
             wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
@@ -289,6 +315,7 @@ class MainActivity : Activity() {
 
     private fun openUsbSettings() {
         usbMode = true
+        usbBaseline = TransferEngine.connections().map { it.first }.toSet()
         connectionNote.text = "Connect the cable, turn on USB tethering in Android settings, then return and tap Refresh. The file travels over the cable."
         try { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
         catch (_: Exception) { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
@@ -331,7 +358,7 @@ class MainActivity : Activity() {
         val id = ++generation
         peak = 0.0; previousTime = 0; lastSample = null; lastUpdate = 0
         gauge.speed = 0.0; peakLabel.text = "Peak  0.0 MB/s"; bytesLabel.text = "0 B / 0 B"; progress.progress = 0
-        invitation = ""; invitationText.text = ""; invitationBox.visibility = View.GONE; save.visibility = View.GONE
+        invitation = ""; invitationText.text = ""; invitationText.visibility = View.GONE; invitationBox.visibility = View.GONE; save.visibility = View.GONE
         setBusy(true)
         val transfer = TransferEngine(
             { phase -> runOnUiThread { if (id == generation) status.text = "$phase · Keep Pitlane open during the test." } },
@@ -465,7 +492,8 @@ class MainActivity : Activity() {
         }
     }
     override fun onDestroy() {
-        generation++; engine?.cancel(); worker.shutdownNow(); hotspot?.close(); hotspot = null
+        generation++; engine?.cancel(); worker.shutdownNow(); hotspot?.close(); hotspot = null; discovery?.close()
+        discoveryLock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }
 }

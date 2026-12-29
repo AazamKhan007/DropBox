@@ -6,6 +6,8 @@ const { StringDecoder } = require('node:string_decoder');
 const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
 const QRCode = require('qrcode');
+const { joinHotspot } = require('./wifi-join');
+const { startResponder, discover } = require('./discovery');
 
 const exec = promisify(execFile);
 const pagePath = path.join(__dirname, 'index.html');
@@ -199,6 +201,12 @@ handle('open-wifi-settings', async () => {
   }
   throw new Error('Open your computer’s Wi-Fi settings to join the phone hotspot.');
 });
+handle('join-hotspot', async (ssid, password) => {
+  requireIdle();
+  await joinHotspot(ssid, password);
+  return localAddresses();
+});
+handle('discover', discover);
 handle('pick-file', async () => {
   requireIdle();
   const selection = await dialog.showOpenDialog(window, { properties: ['openFile'] });
@@ -270,6 +278,6 @@ function openWindow() {
   window.loadFile(pagePath);
 }
 
-app.whenReady().then(openWindow);
+app.whenReady().then(() => { startResponder(); openWindow(); });
 app.on('activate', () => { if (!window) openWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

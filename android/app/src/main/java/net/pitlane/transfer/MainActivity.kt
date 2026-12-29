@@ -22,6 +22,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
+import android.text.method.PasswordTransformationMethod
 import android.widget.*
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
@@ -131,6 +132,7 @@ class MainActivity : Activity() {
             hint = "Ask the other person to tap Receive and copy their code"
             setTextColor(white); setHintTextColor(muted); textSize = 14f
             minLines = 2; maxLines = 4; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            transformationMethod = PasswordTransformationMethod.getInstance()
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             setBackgroundColor(Color.rgb(20,21,25))
         }

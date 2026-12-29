@@ -374,7 +374,9 @@
     if (base <= 0) return base;
     const usb = /usb|rndis|ncm|enx|^enp[^ ]*u\d|ethernet gadget/.test(name);
     if (connectionMode === 'usb-cable') return usb ? base + 100 : 0;
-    if (connectionMode === 'phone-hotspot') return /^(wl|wifi|wi-fi|wlan|en)/.test(name) ? base + 20 : base;
+    if (connectionMode === 'phone-hotspot') {
+      return /^(wl|wifi|wi-fi|wlan)/.test(name) || /^en\d+$/.test(name) ? base + 20 : 0;
+    }
     return base;
   }
   const tips = {

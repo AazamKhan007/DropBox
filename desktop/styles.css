@@ -32,10 +32,10 @@ body {
   background: radial-gradient(ellipse 70% 420px at 50% 0, #1c1e24, transparent), var(--background);
 }
 
-button, select, textarea { font: inherit; }
+button, select, textarea, input { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
-button:focus-visible, select:focus-visible, textarea:focus-visible {
+button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 3px;
 }
@@ -297,7 +297,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible {
 .connection-settings summary { cursor: pointer; color: var(--muted); padding: 8px 0; }
 .connection-settings[open] label, .connection-settings[open] select, .connection-settings[open] .field-hint { display: block; margin-top: 8px; }
 
-textarea, select {
+textarea, select, input {
   padding: 9px 10px;
   min-width: 0;
   width: 100%;
@@ -309,6 +309,7 @@ textarea, select {
 }
 textarea { resize: vertical; min-height: 54px; overflow-wrap: anywhere; }
 textarea::placeholder { color: #9c9fa8; opacity: 1; }
+input::placeholder { color: #9c9fa8; opacity: 1; }
 textarea:read-only { color: #cccdd1; }
 select { min-height: 43px; text-overflow: ellipsis; }
 .folder-picker, .invitation-row { display: flex; align-items: center; gap: 8px; min-width: 0; }

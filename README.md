@@ -152,8 +152,8 @@ Sign in to GitHub if the download is unavailable. Choose the ZIP for your comput
 
 Extract the ZIP and open a terminal in that folder. On macOS or Linux, run
 `chmod +x dropbox` because the downloaded archive may not preserve the
-executable bit. These are command-line test builds. The iPhone and Android
-apps are planned for a later milestone.
+executable bit. These are command-line test builds. An Android test APK is
+available above; an iPhone app is not available.
 
 If you prefer to build from source, clone this repo with Git, install stable
 Rust, and run `cargo build --release --locked` in the checkout. The executable

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Pitlane Web · Direct file transfer</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <script type="module" src="/src/main.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header><div class="brand">/// PITLANE</div><span class="tag">WEB TRANSFER</span></header>
+    <section class="hero">
+      <h1>Share across <em>devices.</em></h1>
+      <p>Open Pitlane on any two browsers. Pair once, then send files directly between them.</p>
+    </section>
+    <div class="grid">
+      <section class="card" aria-labelledby="pair-heading">
+        <h2 id="pair-heading">1. Pair devices</h2>
+        <p>On the first device, create a private room. Scan its QR on the second device, or copy the link.</p>
+        <button class="primary" id="create-room" type="button">Create private room</button>
+        <div id="room-panel" hidden>
+          <img id="room-qr" alt="Private room QR for the second device">
+          <label for="room-link">Private pairing link</label>
+          <div class="link-row"><input id="room-link" type="password" readonly><button id="copy-link" type="button">Copy</button></div>
+          <p class="hint">Anyone with this QR or link can join. Share it only with your other device.</p>
+        </div>
+        <button id="leave-room" type="button" hidden>Leave room</button>
+      </section>
+      <section class="card" aria-labelledby="transfer-heading">
+        <h2 id="transfer-heading">2. Transfer file</h2>
+        <p id="connection-status" role="status">Create a room or open a Pitlane pairing link.</p>
+        <label class="file-choice" for="file-input">Choose file <input id="file-input" type="file" disabled></label>
+        <p class="hint">Up to 64 MiB per file. Keep both browser tabs open until transfer finishes.</p>
+        <button class="primary" id="send-file" type="button" disabled>Send file</button>
+        <div id="incoming-panel" hidden>
+          <p id="incoming-detail"></p>
+          <div class="actions"><button class="primary" id="accept-file" type="button">Accept file</button><button id="decline-file" type="button">Decline</button></div>
+        </div>
+        <progress id="progress" max="100" value="0"></progress>
+        <p id="transfer-status" role="status">No transfer yet.</p>
+        <a id="save-file" class="primary save" hidden>Save received file</a>
+      </section>
+    </div>
+    <footer>Files use an encrypted peer connection. The signaling service handles encrypted pairing messages, not file bytes.</footer>
+  </main>
+</body>
+</html>

@@ -7,3 +7,5 @@
 /android/build/
 /android/app/build/
 /dist/
+/web/node_modules/
+/web/dist/

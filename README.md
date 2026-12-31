@@ -1,5 +1,36 @@
 # Pitlane · DropBox file transfer
 
+## Browser-to-browser website (in development)
+
+The `web/` app lets **two browsers** pair with a private QR/link and send files
+in both directions over a WebRTC data channel. This includes iPhone Safari,
+Android Chrome, and current Linux, Windows, or macOS browsers. The browser
+version is separate from the native Pitlane protocol: both devices must open
+the website. A native app cannot currently pair with the browser version.
+
+The link contains a random room ID and a 256-bit secret in its URL fragment.
+The signaling service sees the room ID and encrypted WebRTC descriptions; it
+does not receive the secret or file bytes. Each receiver must accept the file.
+The browser checks SHA-256 before enabling Save. Keep both tabs open. The
+current browser limit is 64 MiB per file, with no interrupted-transfer resume.
+Direct connections can fail on isolated Wi-Fi or restrictive NAT/firewalls;
+there is no TURN relay yet. Real iPhone/Android cross-device transfer remains
+to be tested after deployment, so this is not yet a verified mobile release.
+
+For local development, use `npm ci` and `npm run dev` inside `web/`, then open
+`http://127.0.0.1:5173` in two browser tabs. `npm run build` builds the static
+site; `npm run check` runs signaling and encrypted transfer tests. The local
+server keeps pairing messages in memory. It is intended for localhost testing.
+
+For a later Vercel deployment, set the project root to this repository and
+create an Upstash Redis database. Add its `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN` as Vercel environment variables, then deploy using
+`vercel.json`. These credentials stay on the server; never add them to `web/`
+or a `VITE_` variable. Vercel's HTTPS site and Redis signaling require internet
+access while pairing. Once paired, file bytes take the direct WebRTC path if
+the network allows it. Merely deploying the static files without the Redis
+variables will leave pairing unavailable.
+
 Pitlane is the racing-inspired desktop interface for the DropBox transfer
 engine. Select a file, scan the receiver's QR or paste its invitation, and send.
 The live dashboard shows measured MB/s, peak speed, bytes and progress.

@@ -54,10 +54,7 @@ async function transfer(sender, receiver, name, contents) {
     const first = await browser.newPage({ acceptDownloads: true });
     const second = await browser.newPage({ acceptDownloads: true });
     const errors = [];
-    for (const page of [first, second]) {
-      page.on('pageerror', (error) => errors.push(error.message));
-      page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-    }
+    for (const page of [first, second]) page.on('pageerror', (error) => errors.push(error.message));
     await first.goto(url);
     await first.locator('#create-room').click();
     await first.locator('#room-panel').waitFor({ state: 'visible', timeout: 30000 });

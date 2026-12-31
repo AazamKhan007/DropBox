@@ -200,9 +200,9 @@ class MainActivity : Activity() {
         telemetry.addView(peakLabel); telemetry.addView(bytesLabel)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(accent) }
         telemetry.addView(progress, LinearLayout.LayoutParams(-1, dp(12)))
-        root.addView(telemetry)
         status = label("Ready. Connect both devices to the same Wi-Fi or Ethernet.", 14)
         root.addView(status)
+        root.addView(telemetry)
         cancel = button("Cancel transfer") { stopTransfer() }.apply { visibility = View.GONE }
         root.addView(cancel)
         save = button("Save received file…", true) {

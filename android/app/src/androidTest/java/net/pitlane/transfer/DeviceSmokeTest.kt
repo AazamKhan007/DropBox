@@ -26,7 +26,7 @@ class DeviceSmokeTest {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
+        }) as MainActivity
         try {
             instrumentation.waitForIdleSync()
             fun findScanButton(view: View): Button? {

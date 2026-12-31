@@ -25,6 +25,8 @@ label { display: block; font-weight: 650; margin: 12px 0 7px; }
 .link-row, .actions { display: flex; gap: 8px; }
 .link-row input { min-width: 0; flex: 1; padding: 10px; border: 1px solid #595b64; border-radius: 5px; background: #121317; color: #ddd; }
 .hint { font-size: 13px; color: #aeb0b7; }
+.pair-note { border-left: 3px solid #ff6958; padding: 10px 12px; background: #29201e; border-radius: 4px; }
+.pair-note strong { color: #f4f3f1; }
 #leave-room { margin-top: 15px; }
 .file-choice input { display: block; max-width: 100%; margin-top: 10px; }
 #incoming-panel { padding: 12px; margin-top: 18px; border: 1px solid #695143; border-radius: 8px; background: #29201e; }

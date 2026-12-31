@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -57,6 +59,21 @@ class DeviceSmokeTest {
             }
             assertFalse("QR scanner must not close Pitlane", activity.isFinishing || activity.isDestroyed)
             assertTrue("Camera preview must start after tapping QR", streaming)
+            val invitation = "dropbox-v1://192.168.1.12:43000/${"ab".repeat(32)}/${"cd".repeat(32)}"
+            instrumentation.runOnMainSync {
+                fun allViews(view: View): List<View> = listOf(view) +
+                    (if (view is ViewGroup) (0 until view.childCount).flatMap { allViews(view.getChildAt(it)) } else emptyList())
+                activity.applyScannedCode("https://pitlane-share.vercel.app/#test-room")
+                val views = allViews(activity.window.decorView)
+                assertTrue("Website QR needs visible guidance", views.filterIsInstance<TextView>().any {
+                    it.visibility == View.VISIBLE && it.text.contains("Both devices must use Pitlane Web")
+                })
+                assertTrue("Website QR must not fill native code", views.filterIsInstance<EditText>().all { it.text.isEmpty() })
+                activity.applyScannedCode(invitation)
+                assertTrue("Native QR must visibly fill the receiver code", views.filterIsInstance<EditText>().any {
+                    it.text.toString() == invitation && it.transformationMethod == null
+                })
+            }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

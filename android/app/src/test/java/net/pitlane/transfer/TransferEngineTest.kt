@@ -111,6 +111,35 @@ class TransferEngineTest {
         }
     }
 
+    @Test(timeout = 30000)
+    fun rejectedSenderReportsCauseWithoutLeakingInvitation() {
+        val phases = LinkedBlockingQueue<String>()
+        val receiver = TransferEngine({ phases.put(it) }, { _, _ -> })
+        val invitation = CompletableFuture<String>()
+        val worker = thread(name = "rejected-sender-receiver", isDaemon = true) {
+            try {
+                receiver.receive(temporary.newFolder("rejected"), "127.0.0.1") { invitation.complete(it) }
+            } catch (_: Exception) { /* Cancellation closes the waiting listener. */ }
+        }
+        try {
+            val code = invitation.get(15, TimeUnit.SECONDS)
+            val wrongCode = code.dropLast(1) + if (code.last() == '0') "1" else "0"
+            try { engine().send(sample("rejected.bin"), wrongCode) } catch (_: Exception) {}
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            var failure = ""
+            while (System.nanoTime() < deadline) {
+                val phase = phases.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                if (phase.startsWith("Transfer interrupted:")) { failure = phase; break }
+            }
+            assertTrue("Receiver should explain the rejected sender", failure.contains("invitation was rejected"))
+            assertTrue("Receiver status must not reveal the invitation", !failure.contains(code))
+            assertTrue("Receiver status must not reveal the secret token", !failure.contains(code.substringAfterLast('/')))
+        } finally {
+            receiver.cancel()
+            worker.join(5000)
+        }
+    }
+
     private class Desktop(binary: String, vararg arguments: String) : AutoCloseable {
         val process: Process = ProcessBuilder(listOf(binary, "--events") + arguments).start()
         private val events = LinkedBlockingQueue<String>()

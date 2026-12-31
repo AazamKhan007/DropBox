@@ -180,8 +180,11 @@ class TransferEngine(
                     }
                 } catch (error: Exception) {
                     checkRunning()
-                    // Keep the listener alive so an interrupted sender can resume.
-                    onPhase("Transfer interrupted. Sender can retry.")
+                    // Keep the listener alive so an interrupted sender can resume, but
+                    // surface the actual failure instead of appearing to wait forever.
+                    val reason = error.message?.replace(Regex("[\r\n]+"), " ")?.take(160)
+                        ?: "Connection interrupted"
+                    onPhase("Transfer interrupted: $reason. Sender can retry with this code.")
                 } finally {
                     activeSocket = null
                 }

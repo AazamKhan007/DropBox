@@ -57,7 +57,13 @@ async function transfer(sender, receiver, name, contents) {
     for (const page of [first, second]) page.on('pageerror', (error) => errors.push(error.message));
     await first.goto(url);
     await first.locator('#create-room').click();
-    await first.locator('#room-panel').waitFor({ state: 'visible', timeout: 30000 });
+    try { await first.locator('#room-panel').waitFor({ state: 'visible', timeout: 30000 }); }
+    catch (error) {
+      console.error('Room creation status:', await first.locator('#connection-status').textContent(), errors,
+        await first.evaluate(() => window.__pitlaneDebug?.()));
+      throw error;
+    }
+    assert.match(await first.locator('.pair-note').textContent(), /both devices/);
     const link = await first.locator('#room-link').inputValue();
     assert.match(link, /#key=/);
     await second.goto(link);

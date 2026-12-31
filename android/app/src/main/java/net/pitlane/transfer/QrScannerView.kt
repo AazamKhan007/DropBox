@@ -13,14 +13,10 @@ import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import android.widget.FrameLayout
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ReaderException
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
 
 /** A camera2 QR preview that stays in the Pitlane activity. All public methods use the UI thread. */
 class QrScannerView(
@@ -90,11 +86,17 @@ class QrScannerView(
             val handler = Handler(worker.looper)
             val frames = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
             reader = frames
-            val decoder = QRCodeReader()
+            val decoder = QrFrameDecoder()
+            var lastDecodeAt = 0L
+            var previousCode: String? = null
+            var previousCodeAt = 0L
             frames.setOnImageAvailableListener({ source ->
                 val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
                     if (!started || token != generation) return@setOnImageAvailableListener
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastDecodeAt < 200) return@setOnImageAvailableListener
+                    lastDecodeAt = now
                     val plane = image.planes[0]
                     val width = image.width
                     val height = image.height
@@ -106,12 +108,13 @@ class QrScannerView(
                         val row = y * stride
                         for (x in 0 until width) bytes[y * width + x] = buffer.get(row + x * pixel)
                     }
-                    try {
-                        val luminance = PlanarYUVLuminanceSource(bytes, width, height, 0, 0, width, height, false)
-                        val code = decoder.decode(BinaryBitmap(HybridBinarizer(luminance))).text
-                        post { if (started && token == generation) onCode(code) }
-                    } catch (_: ReaderException) {
-                        decoder.reset()
+                    val code = decoder.decode(bytes, width, height)
+                    if (code != null) {
+                        if (code != previousCode || now - previousCodeAt >= 1500) {
+                            previousCode = code
+                            previousCodeAt = now
+                            post { if (started && token == generation) onCode(code) }
+                        }
                     }
                 } catch (error: Exception) {
                     fail(token, error.message ?: "Camera frame failed.")

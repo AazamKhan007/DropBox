@@ -20,9 +20,10 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.WindowManager
-import android.text.method.PasswordTransformationMethod
 import android.widget.*
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
@@ -42,8 +43,12 @@ class MainActivity : Activity() {
     private lateinit var receivePanel: LinearLayout
     private lateinit var fileLabel: TextView
     private lateinit var inviteInput: EditText
+    private lateinit var inviteNote: TextView
     private lateinit var scannerPanel: LinearLayout
     private lateinit var scannerView: QrScannerView
+    private lateinit var scannerHint: TextView
+    private lateinit var openWebRoom: Button
+    private var webRoomUrl: String? = null
     private var scannerOpen = false
     private lateinit var status: TextView
     private lateinit var peakLabel: TextView
@@ -129,17 +134,32 @@ class MainActivity : Activity() {
         }
         controls.add(choose)
         sendPanel.addView(choose)
-        sendPanel.addView(label("Paste receiver's code", 14))
+        sendPanel.addView(label("Receiver code (Android or desktop app)", 14))
         inviteInput = EditText(this).apply {
             hint = "Ask the other person to tap Receive and copy their code"
             setTextColor(white); setHintTextColor(muted); textSize = 14f
             minLines = 2; maxLines = 4; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            transformationMethod = PasswordTransformationMethod.getInstance()
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             setBackgroundColor(Color.rgb(20,21,25))
         }
         controls.add(inviteInput)
         sendPanel.addView(inviteInput)
+        inviteNote = label("Paste a Pitlane Android or desktop Receive code. For iPhone, open Pitlane Web on both devices.", 13).apply { setTextColor(muted) }
+        sendPanel.addView(inviteNote)
+        inviteInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val value = s?.toString()?.trim().orEmpty()
+                inviteNote.text = when {
+                    value.isEmpty() -> "Paste a Pitlane Android or desktop Receive code. For iPhone, open Pitlane Web on both devices."
+                    isNativeInvite(value) -> "Receiver code ready. Choose a file and tap Send."
+                    value.startsWith("https://") || value.startsWith("http://") -> "This is a website link. Open Pitlane Web on both devices; it cannot be pasted into the app."
+                    else -> "This is not a complete Pitlane Android or desktop Receive code."
+                }
+                inviteNote.setTextColor(if (value.isEmpty() || isNativeInvite(value)) muted else accent)
+            }
+        })
         sendPanel.addView(button("Scan receiver QR") { scanQr() })
         val send = button("Send file  ↗", true) { startSend() }
         controls.add(send); sendPanel.addView(send); root.addView(sendPanel)
@@ -207,16 +227,21 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(16, 17, 20))
         }
         scannerPanel.addView(label("Scan receiver QR", 23, true))
-        scannerPanel.addView(label("Point the camera at the receiver's Pitlane QR.", 14))
+        scannerHint = label("Scan the QR shown by Pitlane Android or desktop Receive.", 14)
+        scannerPanel.addView(scannerHint)
+        openWebRoom = button("Open this room in browser") {
+            webRoomUrl?.let { url ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    stopScanner()
+                } catch (_: Exception) {
+                    scannerHint.text = "No browser could open the room. Copy this QR link into a browser instead."
+                }
+            }
+        }.apply { visibility = View.GONE }
+        scannerPanel.addView(openWebRoom)
         scannerView = QrScannerView(this,
-            onCode = { code ->
-                stopScanner()
-                if (Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)) {
-                    inviteInput.setText(code)
-                    showMode(true)
-                    status.text = "QR connected. Choose a file and tap Send."
-                } else status.text = "That is not a Pitlane receive QR."
-            },
+            onCode = ::applyScannedCode,
             onError = { message ->
                 if (scannerOpen) {
                     stopScanner()
@@ -270,13 +295,36 @@ class MainActivity : Activity() {
             return
         }
         scannerOpen = true
+        scannerHint.text = "Scan the QR shown by Pitlane Android or desktop Receive."
+        scannerHint.setTextColor(white)
+        webRoomUrl = null
+        openWebRoom.visibility = View.GONE
         scannerPanel.visibility = View.VISIBLE
         scannerView.start()
+    }
+    private fun isNativeInvite(code: String) = Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)
+    internal fun applyScannedCode(code: String) {
+        if (isNativeInvite(code)) {
+            stopScanner()
+            inviteInput.setText(code)
+            showMode(true)
+            status.text = "Receiver code scanned. Choose a file and tap Send."
+        } else {
+            val room = Uri.parse(code)
+            webRoomUrl = if (room.scheme == "https" && room.authority == "pitlane-share.vercel.app") code else null
+            openWebRoom.visibility = if (webRoomUrl != null) View.VISIBLE else View.GONE
+            scannerHint.text = if (code.startsWith("https://") || code.startsWith("http://"))
+                "This is a website room QR. Both devices must use Pitlane Web; the app cannot join this room directly."
+            else "This QR is not a Pitlane Android or desktop Receive code. Try the QR shown on the receiver."
+            scannerHint.setTextColor(accent)
+        }
     }
     private fun stopScanner() {
         if (!scannerOpen) return
         scannerOpen = false
         scannerView.stop()
+        webRoomUrl = null
+        openWebRoom.visibility = View.GONE
         scannerPanel.visibility = View.GONE
     }
     private fun loadAddresses() {
@@ -451,9 +499,20 @@ class MainActivity : Activity() {
         }
     }
     private fun startSend() {
-        val uri = selected ?: return Toast.makeText(this, "Choose a file first", Toast.LENGTH_SHORT).show()
         val code = inviteInput.text.toString().trim()
-        if (!code.startsWith("dropbox-v1://")) { status.text = "Paste a complete receiver invitation."; return }
+        if (!isNativeInvite(code)) {
+            inviteNote.text = if (code.startsWith("https://") || code.startsWith("http://"))
+                "Website links work in Pitlane Web on both devices. This app needs a native Receive code."
+            else "Paste the complete Pitlane Android or desktop Receive code before sending."
+            inviteNote.setTextColor(accent)
+            inviteInput.requestFocus()
+            return
+        }
+        val uri = selected ?: run {
+            fileLabel.text = "Choose a file before sending."
+            fileLabel.setTextColor(accent)
+            return
+        }
         val (id, transfer) = begin()
         worker.execute {
             var staging: File? = null
@@ -518,6 +577,7 @@ class MainActivity : Activity() {
                 if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
             }
             fileLabel.text = name
+            fileLabel.setTextColor(white)
         } else if (requestCode == 2) {
             val file = received ?: return
             val id = ++generation

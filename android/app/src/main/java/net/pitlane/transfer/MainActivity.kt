@@ -27,11 +27,6 @@ import android.widget.*
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.common.BitMatrix
-import com.journeyapps.barcodescanner.BarcodeCallback
-import com.journeyapps.barcodescanner.BarcodeResult
-import com.journeyapps.barcodescanner.BarcodeView
-import com.journeyapps.barcodescanner.CameraPreview
-import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -48,7 +43,7 @@ class MainActivity : Activity() {
     private lateinit var fileLabel: TextView
     private lateinit var inviteInput: EditText
     private lateinit var scannerPanel: LinearLayout
-    private lateinit var scannerView: BarcodeView
+    private lateinit var scannerView: QrScannerView
     private var scannerOpen = false
     private lateinit var status: TextView
     private lateinit var peakLabel: TextView
@@ -213,22 +208,23 @@ class MainActivity : Activity() {
         }
         scannerPanel.addView(label("Scan receiver QR", 23, true))
         scannerPanel.addView(label("Point the camera at the receiver's Pitlane QR.", 14))
-        scannerView = BarcodeView(this)
-        scannerView.setDecoderFactory(DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE)))
-        scannerView.addStateListener(object : CameraPreview.StateListener {
-            override fun previewSized() {}
-            override fun previewStarted() {}
-            override fun previewStopped() {}
-            override fun cameraClosed() {}
-            override fun cameraError(error: Exception) {
-                runOnUiThread {
-                    if (scannerOpen) {
-                        stopScanner()
-                        status.text = "Camera could not open. Check camera access or paste the receive code."
-                    }
+        scannerView = QrScannerView(this,
+            onCode = { code ->
+                stopScanner()
+                if (Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)) {
+                    inviteInput.setText(code)
+                    showMode(true)
+                    status.text = "QR connected. Choose a file and tap Send."
+                } else status.text = "That is not a Pitlane receive QR."
+            },
+            onError = { message ->
+                if (scannerOpen) {
+                    stopScanner()
+                    status.text = "Camera could not open: $message Paste the receive code instead."
+                    Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
                 }
             }
-        })
+        )
         scannerPanel.addView(scannerView, LinearLayout.LayoutParams(-1, 0, 1f))
         scannerPanel.addView(button("Close scanner") { stopScanner() })
         screen.addView(scannerPanel, FrameLayout.LayoutParams(-1, -1))
@@ -275,29 +271,12 @@ class MainActivity : Activity() {
         }
         scannerOpen = true
         scannerPanel.visibility = View.VISIBLE
-        try {
-            scannerView.decodeSingle(object : BarcodeCallback {
-                override fun barcodeResult(result: BarcodeResult) {
-                    stopScanner()
-                    val code = result.text
-                    if (Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)) {
-                        inviteInput.setText(code)
-                        showMode(true)
-                        status.text = "QR connected. Choose a file and tap Send."
-                    } else status.text = "That is not a Pitlane receive QR."
-                }
-            })
-            scannerView.resume()
-        } catch (_: Exception) {
-            stopScanner()
-            status.text = "Camera could not open. Check camera access or paste the receive code."
-        }
+        scannerView.start()
     }
     private fun stopScanner() {
         if (!scannerOpen) return
         scannerOpen = false
-        scannerView.stopDecoding()
-        scannerView.pause()
+        scannerView.stop()
         scannerPanel.visibility = View.GONE
     }
     private fun loadAddresses() {
@@ -403,11 +382,11 @@ class MainActivity : Activity() {
         super.onResume()
         if (::addresses.isInitialized && !busy) loadAddresses()
         if (scannerOpen && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            scannerView.resume()
+            scannerView.start()
         }
     }
     override fun onPause() {
-        if (scannerOpen) scannerView.pause()
+        if (scannerOpen) scannerView.stop()
         super.onPause()
     }
     private fun setBusy(value: Boolean) {

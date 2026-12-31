@@ -39,8 +39,24 @@ class DeviceSmokeTest {
                 findScanButton(activity.window.decorView)!!.performClick()
             }
             instrumentation.waitForIdleSync()
-            SystemClock.sleep(700)
+            val deadline = SystemClock.uptimeMillis() + 6000
+            var streaming = false
+            while (SystemClock.uptimeMillis() < deadline) {
+                instrumentation.runOnMainSync {
+                    fun findScanner(view: View): QrScannerView? {
+                        if (view is QrScannerView) return view
+                        if (view is ViewGroup) for (index in 0 until view.childCount) {
+                            findScanner(view.getChildAt(index))?.let { return it }
+                        }
+                        return null
+                    }
+                    streaming = findScanner(activity.window.decorView)?.cameraStreaming == true
+                }
+                if (streaming) break
+                SystemClock.sleep(100)
+            }
             assertFalse("QR scanner must not close Pitlane", activity.isFinishing || activity.isDestroyed)
+            assertTrue("Camera preview must start after tapping QR", streaming)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

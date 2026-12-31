@@ -27,7 +27,11 @@ import android.widget.*
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.common.BitMatrix
-import com.google.zxing.integration.android.IntentIntegrator
+import com.journeyapps.barcodescanner.BarcodeCallback
+import com.journeyapps.barcodescanner.BarcodeResult
+import com.journeyapps.barcodescanner.BarcodeView
+import com.journeyapps.barcodescanner.CameraPreview
+import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -43,6 +47,9 @@ class MainActivity : Activity() {
     private lateinit var receivePanel: LinearLayout
     private lateinit var fileLabel: TextView
     private lateinit var inviteInput: EditText
+    private lateinit var scannerPanel: LinearLayout
+    private lateinit var scannerView: BarcodeView
+    private var scannerOpen = false
     private lateinit var status: TextView
     private lateinit var peakLabel: TextView
     private lateinit var bytesLabel: TextView
@@ -138,10 +145,7 @@ class MainActivity : Activity() {
         }
         controls.add(inviteInput)
         sendPanel.addView(inviteInput)
-        sendPanel.addView(button("Scan receiver QR") {
-            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                .setPrompt("Scan the receiver's Pitlane QR").initiateScan()
-        })
+        sendPanel.addView(button("Scan receiver QR") { scanQr() })
         val send = button("Send file  ↗", true) { startSend() }
         controls.add(send); sendPanel.addView(send); root.addView(sendPanel)
         receivePanel = card()
@@ -199,7 +203,36 @@ class MainActivity : Activity() {
             view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
             insets
         }
-        setContentView(scroll)
+        val screen = FrameLayout(this)
+        screen.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        scannerPanel = column().apply {
+            contentDescription = "QR camera scanner"
+            visibility = View.GONE
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setBackgroundColor(Color.rgb(16, 17, 20))
+        }
+        scannerPanel.addView(label("Scan receiver QR", 23, true))
+        scannerPanel.addView(label("Point the camera at the receiver's Pitlane QR.", 14))
+        scannerView = BarcodeView(this)
+        scannerView.setDecoderFactory(DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE)))
+        scannerView.addStateListener(object : CameraPreview.StateListener {
+            override fun previewSized() {}
+            override fun previewStarted() {}
+            override fun previewStopped() {}
+            override fun cameraClosed() {}
+            override fun cameraError(error: Exception) {
+                runOnUiThread {
+                    if (scannerOpen) {
+                        stopScanner()
+                        status.text = "Camera could not open. Check camera access or paste the receive code."
+                    }
+                }
+            }
+        })
+        scannerPanel.addView(scannerView, LinearLayout.LayoutParams(-1, 0, 1f))
+        scannerPanel.addView(button("Close scanner") { stopScanner() })
+        screen.addView(scannerPanel, FrameLayout.LayoutParams(-1, -1))
+        setContentView(screen)
         showMode(true)
         loadAddresses()
         try {
@@ -234,6 +267,38 @@ class MainActivity : Activity() {
         sendTab.alpha = if (send) 1f else .5f
         receiveTab.alpha = if (send) .5f else 1f
         if (!send && !busy) loadAddresses()
+    }
+    private fun scanQr() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 4)
+            return
+        }
+        scannerOpen = true
+        scannerPanel.visibility = View.VISIBLE
+        try {
+            scannerView.decodeSingle(object : BarcodeCallback {
+                override fun barcodeResult(result: BarcodeResult) {
+                    stopScanner()
+                    val code = result.text
+                    if (Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)) {
+                        inviteInput.setText(code)
+                        showMode(true)
+                        status.text = "QR connected. Choose a file and tap Send."
+                    } else status.text = "That is not a Pitlane receive QR."
+                }
+            })
+            scannerView.resume()
+        } catch (_: Exception) {
+            stopScanner()
+            status.text = "Camera could not open. Check camera access or paste the receive code."
+        }
+    }
+    private fun stopScanner() {
+        if (!scannerOpen) return
+        scannerOpen = false
+        scannerView.stopDecoding()
+        scannerView.pause()
+        scannerPanel.visibility = View.GONE
     }
     private fun loadAddresses() {
         val options = TransferEngine.connections()
@@ -328,12 +393,22 @@ class MainActivity : Activity() {
         if (requestCode == 3) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startHotspot()
             else connectionNote.text = "Hotspot permission was declined. You can still use Wi-Fi or USB tethering."
+        } else if (requestCode == 4) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) scanQr()
+            else status.text = "Camera access was declined. Paste the receive code instead."
         }
     }
 
     override fun onResume() {
         super.onResume()
         if (::addresses.isInitialized && !busy) loadAddresses()
+        if (scannerOpen && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            scannerView.resume()
+        }
+    }
+    override fun onPause() {
+        if (scannerOpen) scannerView.pause()
+        super.onPause()
     }
     private fun setBusy(value: Boolean) {
         busy = value
@@ -455,15 +530,6 @@ class MainActivity : Activity() {
     @Deprecated("Activity result API used without AndroidX")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        val scanResult = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
-        if (scanResult != null) {
-            val code = scanResult.contents
-            if (code != null && Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)) {
-                inviteInput.setText(code); showMode(true)
-                status.text = "QR connected. Choose a file and tap Send."
-            } else if (code != null) status.text = "That is not a Pitlane receive QR."
-            return
-        }
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
         if (requestCode == 1 && !busy) {
@@ -494,6 +560,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onDestroy() {
+        stopScanner()
         generation++; engine?.cancel(); worker.shutdownNow(); hotspot?.close(); hotspot = null; discovery?.close()
         discoveryLock?.let { if (it.isHeld) it.release() }
         super.onDestroy()

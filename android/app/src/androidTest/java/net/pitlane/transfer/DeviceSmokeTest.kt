@@ -1,6 +1,11 @@
 package net.pitlane.transfer
 
 import android.content.Intent
+import android.Manifest
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -13,6 +18,34 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class DeviceSmokeTest {
+    @Test fun scanningQrKeepsPitlaneOpen() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+        try {
+            instrumentation.waitForIdleSync()
+            fun findScanButton(view: View): Button? {
+                if (view is Button && view.text.toString() == "Scan receiver QR") return view
+                if (view is ViewGroup) for (index in 0 until view.childCount) {
+                    findScanButton(view.getChildAt(index))?.let { return it }
+                }
+                return null
+            }
+            instrumentation.runOnMainSync {
+                assertNotNull(findScanButton(activity.window.decorView))
+                findScanButton(activity.window.decorView)!!.performClick()
+            }
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(700)
+            assertFalse("QR scanner must not close Pitlane", activity.isFinishing || activity.isDestroyed)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     @Test fun launchAndTransferOnAndroid() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

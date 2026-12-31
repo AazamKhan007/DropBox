@@ -303,7 +303,7 @@ class MainActivity : Activity() {
         scannerView.start()
     }
     private fun isNativeInvite(code: String) = Regex("^dropbox-v1://[^\\s/]{1,96}/[0-9a-fA-F]{64}/[0-9a-fA-F]{64}$").matches(code)
-    internal fun applyScannedCode(code: String) {
+    fun applyScannedCode(code: String) {
         if (isNativeInvite(code)) {
             stopScanner()
             inviteInput.setText(code)
